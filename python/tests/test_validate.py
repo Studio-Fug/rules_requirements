@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import pytest
-from conftest import MODEL, write
+from conftest import shared_model, write
 
 from rules_requirements.model import read_model
 from rules_requirements.validate import Issue, validate
@@ -97,7 +97,7 @@ def test_rules_are_configurable_and_strict_promotes(tmp_path):
 
 
 def test_risk_acceptability(tmp_path):
-    base = MODEL.replace("project:\n  name: Thermostat", "config: {acceptable_risk_score: 4}\nproject: {name: T}")
+    base = shared_model(acceptable_risk_score=4).replace("project:\n  name: Thermostat", "project: {name: T}")
     issues = issues_for(tmp_path, base)
     assert issues == []  # residual high(4) x rare(1) = 4 is acceptable
     issues = issues_for(tmp_path, base.replace("residual_likelihood: rare", "residual_likelihood: likely"))
@@ -333,7 +333,7 @@ def test_non_nfc_selectors_are_bad_selectors_not_a_second_case(tmp_path):
 
 def test_whole_and_legacy_rules(tmp_path):
     issues = issues_for(tmp_path, reqs("[//a:t, {target: //a:u, level: hil}, {target: //a:v, whole: true}]"))
-    assert [i.severity for i in only(issues, "bare-target-reference")] == ["warning", "warning"]
+    assert [i.severity for i in only(issues, "bare-target-reference")] == ["error", "error"]  # 0.4
     assert "{target: //a:t, cases: ['*']}" in only(issues, "bare-target-reference")[0].message
     (whole,) = only(issues, "whole-target-reference")
     assert whole.severity == "warning" and "needs a reason" in whole.message
@@ -341,10 +341,10 @@ def test_whole_and_legacy_rules(tmp_path):
         tmp_path,
         reqs(
             "[//a:t, {target: //a:v, cases: ['*']}]",
-            config="{rules: {bare-target-reference: error, glob-selector: warning}}",
+            config="{rules: {bare-target-reference: warning, glob-selector: warning}}",
         ),
     )
-    assert [i.severity for i in only(strict, "bare-target-reference")] == ["error"]
+    assert [i.severity for i in only(strict, "bare-target-reference")] == ["warning"]
     assert [i.severity for i in only(strict, "glob-selector")] == ["warning"]
     m, _ = read_model(write(tmp_path, "s.yaml", reqs("[//a:t]")))
     assert {i.severity for i in validate(m, strict=True)} == {"error"}
@@ -417,7 +417,7 @@ def lock_model(tmp_path, lock_text, mode="model"):
     text = reqs(
         '[{target: //web:a_test, cases: ["a::*"]}]',
         "[{target: //req:model_test, whole: true, reason: one run}]",
-        config=f"{{attribution: {mode}, sets_lock: verification.rrlock}}",
+        config=f"{{attribution: {mode}, sets_lock: verification.rrlock, rules: {{hybrid-mode: 'off'}}}}",
     )
     return issues_for(tmp_path, text)
 
@@ -531,3 +531,17 @@ def test_claim_conflicts_are_exactly_the_shared_case_errors_of_validate(tmp_path
         for e in errors:  # each error names the other claim's entity of a pair it stands for
             assert any(p[:3] == e[:3] and f"{p[3]} claims" in e[3] for p in pairs), e
     assert seen == {"shared-case", "same-code-multiple-owners"}  # the models exercise both
+
+
+def test_model_is_the_default_and_hybrid_warns(tmp_path):
+    claim = "[{target: //a:t, cases: [x]}]"
+    assert read_model(write(tmp_path, "d.yaml", reqs(claim)))[0].config.attribution == "model"  # 0.4
+    assert only(issues_for(tmp_path, reqs(claim)), "hybrid-mode") == []
+    assert only(issues_for(tmp_path, reqs(claim, config="{attribution: model}")), "hybrid-mode") == []
+    (hybrid,) = only(issues_for(tmp_path, reqs(claim, config="{attribution: hybrid}")), "hybrid-mode")
+    assert hybrid.severity == "warning" and hybrid.location.path.endswith("m.yaml")
+    assert "transitional" in hybrid.message and "rr migrate apply --stage model" in hybrid.message
+    strict = issues_for(tmp_path, reqs(claim, config="{attribution: hybrid, rules: {hybrid-mode: error}}"))
+    assert [i.severity for i in only(strict, "hybrid-mode")] == ["error"]
+    quiet = issues_for(tmp_path, reqs(claim, config="{attribution: hybrid, rules: {hybrid-mode: 'off'}}"))
+    assert only(quiet, "hybrid-mode") == []

@@ -9,7 +9,7 @@ VERIFIED.
 """
 
 import pytest
-from conftest import MODEL, junit, write
+from conftest import HYBRID_CONFIG, junit, shared_model, write
 
 from rules_requirements import ingest
 from rules_requirements.attribution import CaseKey, CaseResult, Member
@@ -264,6 +264,7 @@ def test_whole_target_claims_expand_to_their_cases(tmp_path):
         tmp_path,
         "m.yaml",
         """
+        config: {rules: {bare-target-reference: warning}}  # the 0.2 forms, on purpose
         user_needs: [{id: UN-1, title: n}]
         requirements:
           - {id: REQ-1, title: r, satisfies: [UN-1], method: hil, verified_by: ["//pkg:t", {target: "//pkg:hw", level: hil}]}
@@ -296,6 +297,7 @@ def test_claims_on_external_targets_match_their_testlogs(tmp_path):
         tmp_path,
         "m.yaml",
         """
+        config: {rules: {bare-target-reference: warning}}  # the 0.2 forms, on purpose
         user_needs: [{id: UN-1, title: n}]
         requirements:
           - {id: REQ-1, title: r, satisfies: [UN-1], verified_by: ["@foo~//p:n"]}
@@ -319,6 +321,7 @@ def test_refinement_rollup_with_basis(tmp_path):
         tmp_path,
         "m.yaml",
         """
+        config: {attribution: hybrid, rules: {hybrid-mode: "off"}}
         user_needs: [{id: UN-1, title: n}]
         requirements:
           - {id: REQ-1, title: system, satisfies: [UN-1]}
@@ -352,7 +355,7 @@ def test_refinement_rollup_with_basis(tmp_path):
 
 def test_refinements_and_invalid_or_incomplete_children(tmp_path):
     text = (
-        "user_needs: [{id: UN-1, title: n}]\nrequirements:\n"
+        HYBRID_CONFIG + "user_needs: [{id: UN-1, title: n}]\nrequirements:\n"
         "  - {id: REQ-1, title: system, satisfies: [UN-1]}\n"
         "  - {id: REQ-2, title: a, refines: [REQ-1]}\n"
         "  - {id: REQ-3, title: b, refines: [REQ-1]}\n"
@@ -420,12 +423,12 @@ def test_flaky_gap_and_policies_through_the_matrix(tmp_path, model):
     junit(tmp_path, "bazel-testlogs/pkg/t/test_attempts/attempt_1.xml", [("retry", "failed", ["REQ-1"], "")])
     default = matrix_of_testlogs(tmp_path, model, cases)
     assert default.status("REQ-1") == UNDER_VERIFIED and "flaky" in kinds(default, "REQ-1")
-    flag = model_text(tmp_path, "config: {flaky: flag}\n" + MODEL, "flag.yaml")
+    flag = model_text(tmp_path, shared_model(flaky="flag"), "flag.yaml")
     flagged = matrix_of_testlogs(tmp_path, flag, cases)
     assert flagged.status("REQ-1") == VERIFIED and kinds(flagged, "REQ-1") == ["flaky"]
-    accept = model_text(tmp_path, "config: {flaky: accept}\n" + MODEL, "accept.yaml")
+    accept = model_text(tmp_path, shared_model(flaky="accept"), "accept.yaml")
     assert matrix_of_testlogs(tmp_path, accept, cases).status("REQ-1") == VERIFIED
-    fail = model_text(tmp_path, "config: {flaky: fail}\n" + MODEL, "fail.yaml")
+    fail = model_text(tmp_path, shared_model(flaky="fail"), "fail.yaml")
     failed = matrix_of_testlogs(tmp_path, fail, cases)
     assert failed.status("REQ-1") == FAILED
     (gap,) = [g for g in failed.gaps if g.entity == "REQ-1"]
@@ -474,6 +477,7 @@ def test_refinement_does_not_override_the_parents_demand(tmp_path):
         tmp_path,
         "m.yaml",
         """
+        config: {attribution: hybrid, rules: {hybrid-mode: "off"}}
         user_needs: [{id: UN-1, title: n}]
         requirements:
           - {id: REQ-1, title: system, satisfies: [UN-1], method: hitl}
@@ -517,6 +521,7 @@ def test_whole_target_members_can_be_stale(tmp_path):
     path = write(
         tmp_path,
         "m.yaml",
+        "config: {rules: {bare-target-reference: warning}}\n"
         "user_needs: [{id: UN-1, title: n}]\nrequirements: [{id: REQ-1, title: r, satisfies: [UN-1], method: hil, verified_by: [{target: '//hw:bench', level: hil}]}]\n",
     )
     model = load_model(path)
@@ -543,13 +548,13 @@ def test_failures_outside_requirements_and_misdirected_evidence(tmp_path, model)
     found = {(g.kind, g.entity) for g in m.gaps}
     assert ("failed", "UN-1") in found and ("failed", "MIT-1") in found
     assert ("misdirected-evidence", "RISK-1") in found and ("misdirected-evidence", "TM-1") in found
-    # Failures nobody owns: unattributed-failure, and 0.2's untraced-failure alongside.
+    # Failures nobody owns: unattributed-failure (0.2's untraced-failure is gone since 0.4).
     unowned = sorted(g.message for g in m.gaps if g.kind == "unattributed-failure")
     assert unowned == [
         "//pkg:t#suite::orphan error and is owned by no requirement",
         "//pkg:t#suite::risk-tagged failed and is owned by no requirement",
     ]
-    assert ("untraced-failure", "//pkg:t") in found
+    assert not any(kind == "untraced-failure" for kind, _ in found)
     assert m.status("UN-1") == FAILED and m.status("MIT-1") == FAILED and m.status("RISK-1") == FAILED
 
 
@@ -562,7 +567,7 @@ def test_a_target_scope_failure_nobody_is_affected_by(tmp_path, model):
     m = build_matrix(model, ingest.collect([str(tmp_path / "bazel-testlogs")]))
     (gap,) = [g for g in m.gaps if g.kind == "unattributed-failure"]
     assert gap.entity == "//pkg:t" and "suite::exit-status" in gap.message and "no member is affected" in gap.message
-    assert [g.kind for g in m.gaps if g.kind == "untraced-failure"] == ["untraced-failure"]
+    assert [g.kind for g in m.gaps if g.kind == "untraced-failure"] == []
 
 
 def test_failed_hardware_requirement_routes_to_a_human(tmp_path, model):
@@ -580,6 +585,7 @@ def test_one_unstamped_case_does_not_freshen_a_stale_target(tmp_path):
     path = write(
         tmp_path,
         "m.yaml",
+        "config: {rules: {bare-target-reference: warning}}\n"
         "user_needs: [{id: UN-1, title: n}]\nrequirements: [{id: REQ-1, title: r, satisfies: [UN-1], method: hil, verified_by: [{target: '//hw:bench', level: hil}]}]\n",
     )
     model = load_model(path)
@@ -599,7 +605,8 @@ def test_the_configured_lock_pins_the_sets(tmp_path):
     write(tmp_path, "req/verification.rrlock", lock)
     model = model_text(
         tmp_path,
-        "config: {sets_lock: verification.rrlock}\nuser_needs: [{id: UN-1, title: n}]\n"
+        "config: {sets_lock: verification.rrlock, attribution: hybrid, rules: {hybrid-mode: 'off'}}\n"
+        "user_needs: [{id: UN-1, title: n}]\n"
         "requirements: [{id: REQ-1, title: r, satisfies: [UN-1]}]\n",
         "req/m.yaml",
     )
@@ -623,7 +630,8 @@ def test_no_lock_reads_no_lock_whatever_the_config_names(tmp_path):
     write(tmp_path, "req/verification.rrlock", lock)
     model = model_text(
         tmp_path,
-        "config: {sets_lock: verification.rrlock}\nuser_needs: [{id: UN-1, title: n}]\n"
+        "config: {sets_lock: verification.rrlock, attribution: hybrid, rules: {hybrid-mode: 'off'}}\n"
+        "user_needs: [{id: UN-1, title: n}]\n"
         "requirements: [{id: REQ-1, title: r, satisfies: [UN-1]}]\n",
         "req/m.yaml",
     )

@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                     name=leaf,
                     classname=module,
                     status="error",
-                    requirements=tuple(ids),
+                    declared=tuple(ids),
                     message=f"no result reported: the test binary exited with {proc.returncode} while it ran",
                     target=args.target,
                 )

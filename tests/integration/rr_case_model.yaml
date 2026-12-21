@@ -1,6 +1,7 @@
 # rr_case.h integration model: one requirement per case of rr_case_test.cc,
 # so the golden report proves each case's single id survives the trip through
-# JUnit into the report, and that a failing case fails nothing else.
+# JUnit into the report, and that a failing case fails nothing else. The
+# claims own the cases; each case's id cross-checks its claim.
 project:
   name: rules_requirements rr_case.h integration
 user_needs:
@@ -10,9 +11,18 @@ requirements:
   - id: REQ-1
     title: A passing case verifies the one requirement it names
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:rr_case_test
+        cases: [plain_assert_codec::tagged_case_is_traced]
   - id: REQ-2
     title: A failing case fails its own requirement
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:rr_case_test
+        cases: [plain_assert_codec::failing_case_fails_its_own_requirement]
   - id: REQ-3
     title: The cases after a failing one still run and count
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:rr_case_test
+        cases: [plain_assert_codec::cases_after_a_failure_still_run]

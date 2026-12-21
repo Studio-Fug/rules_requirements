@@ -56,14 +56,11 @@ kept in ``TestCase.suite_declared`` and reported as
 
 from __future__ import annotations
 
-import dataclasses
 import glob
 import importlib
 import os
 import posixpath
 import re
-import sys
-import warnings
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Iterator, Mapping
 
@@ -145,7 +142,7 @@ def _ids(value: Any) -> tuple[str, ...]:
     iterable of them, each split on commas and whitespace (:func:`split_ids`),
     blanks dropped, duplicates removed, order kept. The one place ids enter a
     :class:`TestCase` (constructor, ``declared``/``suite_declared``
-    assignment, the ``requirements`` alias), so ``"PR-1, PR-2"`` is always
+    assignment), so ``"PR-1, PR-2"`` is always
     two ids, never one id that happens to contain a comma."""
     if value is None:
         return ()
@@ -156,43 +153,6 @@ def _ids(value: Any) -> tuple[str, ...]:
 _ID_FIELDS = frozenset(("declared", "suite_declared"))
 
 
-class _Unset(tuple):  # type: ignore[type-arg]
-    """The default of ``TestCase(declared=...)``: no ids, and not passed."""
-
-    __slots__ = ()
-
-    def __repr__(self) -> str:
-        return "()"
-
-
-_UNSET: Any = _Unset()
-
-
-def _replacing(declared: Any) -> bool:
-    """Whether the ``TestCase(...)`` being run was called by
-    :func:`dataclasses.replace` (or :func:`copy.replace`) with the source
-    case's own ``declared``: the one call that passes ``declared=`` without
-    the caller writing it. Frames: 0 here, 1 ``TestCase.__init__``, 2 its
-    caller (``replace(obj, ...)`` up to 3.12, ``_replace(self, ...)`` from
-    3.13)."""
-    caller = sys._getframe(2)
-    if caller.f_code.co_filename != dataclasses.__file__ or caller.f_code.co_name not in ("replace", "_replace"):
-        return False
-    source = caller.f_locals.get("obj", caller.f_locals.get("self"))
-    return isinstance(source, TestCase) and source.declared is declared
-
-
-_FOR_ID_WARNING = (
-    "Evidence.for_id is deprecated: it returns the cases that declare an id (tags), which is not the set "
-    "of cases the entity owns; use build_matrix(...).attribution.members_of(entity_id)"
-)
-
-_ALIAS_WARNING = (
-    "TestCase.requirements is deprecated: use TestCase.declared. A case's declared ids are tags, "
-    "not owners; rules_requirements.attribution decides which requirement a case verifies"
-)
-
-
 @dataclass(init=False)
 class TestCase:
     """One raw result, as an ingestor read it.
@@ -200,12 +160,7 @@ class TestCase:
     ``declared`` holds the requirement ids the evidence *names* for this case
     — tags, in order, without duplicates. It is plain data: nothing here
     says which requirement the case verifies (see :mod:`rules_requirements.ingest`).
-    ``requirements`` is a deprecated read/write alias of it (and a
-    deprecated keyword of the constructor: ``dataclasses.replace(case,
-    requirements=...)`` works as in 0.2, while passing both ``declared=``
-    and ``requirements=`` explicitly is a TypeError, whatever ``declared``
-    holds (``()``, or another case's ``declared``);
-    :func:`dataclasses.asdict` names the field ``declared``).
+    (The 0.3 ``requirements`` alias was removed in 0.4.)
     """
 
     __test__ = False  # not a pytest test class
@@ -233,7 +188,7 @@ class TestCase:
         name: str,
         status: str,
         classname: str = "",
-        declared: Iterable[str] = _UNSET,
+        declared: Iterable[str] = (),
         level: str = "",
         artifact: Mapping[str, str] | None = None,
         message: str = "",
@@ -245,21 +200,7 @@ class TestCase:
         file: str = "",
         line: int = 0,
         suite_declared: Iterable[str] = (),
-        *,
-        requirements: Iterable[str] | None = None,
     ) -> None:
-        if requirements is not None:
-            # dataclasses.replace(case, requirements=...) passes the case's
-            # own declared= as well: there the alias replaces it. Any other
-            # declared= beside the alias (even (), even another case's
-            # declared) is two sets of ids for one case; neither may win.
-            if declared is not _UNSET and not _replacing(declared):
-                raise TypeError(
-                    "TestCase: pass declared= or the deprecated requirements=, not both "
-                    f"(declared={_ids(declared)!r}, requirements={_ids(requirements)!r})"
-                )
-            warnings.warn(_ALIAS_WARNING, DeprecationWarning, stacklevel=2)
-            declared = requirements
         self.name = name
         self.status = status
         self.classname = classname
@@ -280,20 +221,13 @@ class TestCase:
         # Every way of setting the ids (a hand-built case, a third-party
         # ingestor assigning ``case.declared = [...]``) is normalized, so a
         # case naming two ids always reads as two (multi-tag downstream).
+        if name == "requirements":
+            # The 0.3 alias, removed in 0.4: never let an old ingestor's ids
+            # land in an attribute nothing reads.
+            raise AttributeError("TestCase.requirements was removed in 0.4: assign TestCase.declared")
         if name in _ID_FIELDS:
             value = _ids(value)
         object.__setattr__(self, name, value)
-
-    @property
-    def requirements(self) -> tuple[str, ...]:
-        """Deprecated alias of ``declared`` (tags, not owners)."""
-        warnings.warn(_ALIAS_WARNING, DeprecationWarning, stacklevel=2)
-        return self.declared
-
-    @requirements.setter
-    def requirements(self, value: Iterable[str]) -> None:
-        warnings.warn(_ALIAS_WARNING, DeprecationWarning, stacklevel=2)
-        self.declared = _ids(value)
 
     @property
     def full_name(self) -> str:
@@ -480,16 +414,6 @@ class Evidence:
             )
             if issue not in self.issues:
                 self.issues.append(issue)
-
-    def for_id(self, entity_id: str) -> list[TestCase]:
-        """Cases whose evidence *declares* ``entity_id`` — tags, not ownership.
-
-        Deprecated: no verdict reads it. The cases an entity owns are its
-        members in :meth:`rules_requirements.attribution.Attribution.members_of`
-        (``build_matrix(...).attribution``).
-        """
-        warnings.warn(_FOR_ID_WARNING, DeprecationWarning, stacklevel=2)
-        return [c for c in self.cases if entity_id in c.declared]
 
 
 def expand(paths: Iterable[str]) -> list[str]:

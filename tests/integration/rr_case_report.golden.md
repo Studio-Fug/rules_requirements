@@ -2,7 +2,7 @@
 
 **0/1** user needs validated · **2/3** requirements verified (0 under-verified, 1 failed, 0 invalid, 0 incomplete, 0 unverified) · **0/0** risks mitigated · 4 test cases (3 owned, 1 unowned, 0 quarantined) · 1 gaps
 
-_attribution: hybrid · lock: tests/integration/rr_case.rrlock_
+_attribution: model · lock: tests/integration/rr_case.rrlock_
 
 ## User needs — validation
 
@@ -28,7 +28,7 @@ set 1/1 passed
 
 | Case | State | Level | Via | Selector | Note |
 |---|---|---|---|---|---|
-| //tests/integration:rr_case_test#plain_assert_codec::tagged_case_is_traced | passed | simulation | tag | tag |  |
+| //tests/integration:rr_case_test#plain_assert_codec::tagged_case_is_traced | passed | simulation | model | plain_assert_codec::tagged_case_is_traced |  |
 
 ### REQ-2 — ❌ FAILED
 
@@ -36,7 +36,7 @@ set 0/1 passed · 1 failed
 
 | Case | State | Level | Via | Selector | Note |
 |---|---|---|---|---|---|
-| //tests/integration:rr_case_test#plain_assert_codec::failing_case_fails_its_own_requirement | failed | simulation | tag | tag |  |
+| //tests/integration:rr_case_test#plain_assert_codec::failing_case_fails_its_own_requirement | failed | simulation | model | plain_assert_codec::failing_case_fails_its_own_requirement |  |
 
 ### REQ-3 — ✅ VERIFIED
 
@@ -44,7 +44,7 @@ set 1/1 passed
 
 | Case | State | Level | Via | Selector | Note |
 |---|---|---|---|---|---|
-| //tests/integration:rr_case_test#plain_assert_codec::cases_after_a_failure_still_run | passed | simulation | tag | tag |  |
+| //tests/integration:rr_case_test#plain_assert_codec::cases_after_a_failure_still_run | passed | simulation | model | plain_assert_codec::cases_after_a_failure_still_run |  |
 
 ## Case attribution
 

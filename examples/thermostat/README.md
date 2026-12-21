@@ -55,7 +55,8 @@ Things to try:
   and so do UN-1's validation and the golden test.
 - Delete the inspection record from the report's evidence — REQ-7's set is
   no longer whole, so it reads **INCOMPLETE**, routed to a human.
-- Put `rr::verifies!("REQ-3", "REQ-4")` into `requires_a_unit` — the case is
-  quarantined, REQ-3 and REQ-4 read **INVALID**, and `//:report` fails.
+- Put `rr::verifies!("REQ-3", "REQ-4")` into `requires_a_unit` — it does not
+  compile: a test case verifies at most one requirement. A second call,
+  `rr::verifies!("REQ-4")`, compiles but panics (RR-E101), so the test fails.
 - Add `tests::requires_*` to REQ-4's claims — `//:model_test` fails with
   `shared-case`, naming `tests::requires_a_unit` as the case both would own.

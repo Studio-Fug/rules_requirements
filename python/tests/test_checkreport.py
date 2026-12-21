@@ -227,8 +227,6 @@ def test_an_owned_error_member_missing_from_cases_still_counts_toward_the_partit
     second = next(e for e in _verifiable(doc) if e["id"] != row["owner"])
     _add_member(second, {"case": row["case"], "target": row["target"], "selector": "*", "via": "model",
                          "state": "error", "owned": True})  # fmt: skip
-    for ent in (owner, second):  # the evidence[] view follows the members
-        ent["evidence"] = [e for e in ent.get("evidence", []) if f"{e['target']}#{e['name']}" != row["case"]]
     problems = checkreport.check_report(doc)
     assert any(f"{row['case']} appears under 2 entities" in p for p in problems), problems
     assert any(f"{row['case']} is an owned (error) member of {second['id']} but no case" in p for p in problems)
@@ -249,7 +247,6 @@ def test_an_error_pseudo_member_must_name_an_absent_case_of_a_tainted_or_synthet
     assert any("so an error member of it is owned" in p for p in checkreport.check_report(listed))
     _drop_row(doc, row)
     _drop_members(owner, lambda mb: mb["case"] == row["case"])
-    owner["evidence"] = [e for e in owner.get("evidence", []) if f"{e['target']}#{e['name']}" != row["case"]]
     for ent in (owner, second):
         _add_member(ent, dict(pseudo))
     problems = checkreport.check_report(doc)
@@ -358,10 +355,30 @@ def test_a_missing_or_not_run_pseudo_member_cannot_name_a_case_of_the_report(sta
     assert checkreport.check_report(moved) == []
 
 
+def _with_evidence_view(doc):
+    """``doc`` as 0.3 wrote it: each entity's owned members also as evidence[]."""
+    for ent in _verifiable(doc):
+        view = []
+        for mb in ent["members"]:
+            if mb["owned"]:
+                ref = {"name": mb["case"].split("#", 1)[1], "status": mb["state"], "level": mb.get("level", ""),
+                       "target": mb["target"]}  # fmt: skip
+                if mb.get("stale"):
+                    ref["stale"] = True
+                view.append(ref)
+        if view:
+            ent["evidence"] = view
+    return doc
+
+
 def test_the_evidence_view_is_exactly_the_owned_members():
-    """A1: an owned case appended to a second requirement's evidence[] (the
-    0.3.x compatibility view) is rejected, as is a dropped one."""
-    doc = _sample()
+    """A1: 0.4 writes no evidence[] view; where a 0.3 report has one, an owned
+    case appended to a second requirement's evidence[] is rejected, as is a
+    dropped one."""
+    plain = _sample()
+    assert not any("evidence" in e for e in _verifiable(plain))
+    doc = _with_evidence_view(plain)
+    assert checkreport.check_report(doc) == []
     row = next(r for r in doc["cases"] if r["owner"] is not None)
     other = next(e for e in _verifiable(doc) if e["id"] != row["owner"])
     added = copy.deepcopy(doc)
@@ -486,7 +503,7 @@ def _small_report(tmp_path, *, mode="model", config="", cases=None):
 
 def _forge(doc, src_key, target, path, owner, *, file=None):
     """Copy the owned row ``src_key`` under ``target#path``, owned by ``owner``,
-    with every count consistent (members, evidence[], targets, summary,
+    with every count consistent (members, targets, summary,
     granularity): only the key spelling, or the code it runs, is wrong."""
     d = copy.deepcopy(doc)
     row = next(r for r in d["cases"] if r["case"] == src_key)
@@ -500,9 +517,6 @@ def _forge(doc, src_key, target, path, owner, *, file=None):
     ent = _entity(d, owner)
     member = {k: v for k, v in src_member.items() if k not in ("case", "target", "selector")}
     _add_member(ent, {"case": key, "target": target, "selector": "*", **member})
-    ent.setdefault("evidence", []).append(
-        {"name": path, "status": row["status"], "level": src_member.get("level", ""), "target": target}
-    )
     t = d["attribution"]["targets"].setdefault(
         target, {"cases": 0, "owned": 0, "quarantined": 0, "owners": [], "synthetic": False, "ran": True}
     )
@@ -744,7 +758,7 @@ def test_the_gate_forge_relabelling_a_failed_set_derived_is_rejected():
     member["state"] = "failed"
     ent["set"]["passed"] -= 1
     ent["set"]["failed"] += 1
-    for ev in ent["evidence"]:
+    for ev in ent.get("evidence", []):
         if f"{ev['target']}#{ev['name']}" == member["case"]:
             ev["status"] = "failed"
     next(r for r in forged["cases"] if r["case"] == member["case"])["status"] = "failed"

@@ -50,10 +50,10 @@ Details:
 - A *verifies* annotation names one id: a test case verifies at most one
   requirement. Several ids in one *verifies* annotation
   (`@rr.verifies(REQ-1, REQ-2)`, or `@rr(REQ-1, REQ-2)` in a test file) are
-  deprecated: `rr scan` (`rr check-annotations`) and `rr report --scan` raise
-  `multi-verifies-annotation` for each (a warning by default, an error under
-  `--strict` or with `config.rules: {multi-verifies-annotation: error}`, and
-  an error by default from 0.4). Annotations are display-only, so a verdict
+  refused: `rr scan` (`rr check-annotations`) and `rr report --scan` raise
+  `multi-verifies-annotation` for each (an error by default since 0.4;
+  `config.rules: {multi-verifies-annotation: warning}` relaxes it, and
+  `--strict` escalates it again). Annotations are display-only, so a verdict
   never depends on them. *Implements* annotations may name several ids.
 
 ### Which files are tests

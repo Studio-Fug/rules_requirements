@@ -17,14 +17,10 @@ requirement the case verifies is decided by attribution, never by the hook.
   resolved by MRO order. The nearest marker naming a ``level`` wins, and
   artifact keys resolve nearest-first.
 * A declaration naming several ids (several arguments, a list, a comma or
-  whitespace inside one argument, or two declarations in one scope) is
-  deprecated: it warns with
-  :class:`~rules_requirements.hooks.ids.MultipleRequirementsWarning`, and
-  every id is still written, so attribution quarantines the case and it
-  counts for none of them. The warning is raised once per declaration, when
-  the first test it applies to sets up, attributed to the marker's test,
-  class or module, so an escalated warning (``-W error``) errors that test
-  alone.
+  whitespace inside one argument, or two declarations in one scope) is a
+  usage error (RR-E101) raised when collection ends:
+  ``rr: <nodeid>: marker names PR-13, PR-29; a test case verifies at most
+  one requirement [RR-E101]``. pytest exits 4 and runs no test.
 * A raw ``record_property("requirement", ...)`` (or ``"requirements"``)
   bypasses these rules: the property is dropped and the test fails with
   RR-E102. Use the marker. ``record_testsuite_property("requirement", ...)``
@@ -43,7 +39,6 @@ point; under Bazel pass it explicitly (the runner does).
 
 from __future__ import annotations
 
-import warnings
 from typing import Any, Callable, Dict, Hashable, Iterator, List, Tuple
 
 try:  # importable without pytest (e.g. a wheel smoke test); hooks need it only under pytest
@@ -60,13 +55,7 @@ except ImportError:  # pragma: no cover - pytest is always present when the hook
     _tryfirst = _trylast
 
 
-from rules_requirements.hooks.ids import (
-    E_RAW_PROPERTY,
-    MultipleRequirementsWarning,
-    inherited_ids,
-    multiple_warning,
-    split_ids,
-)
+from rules_requirements.hooks.ids import E_RAW_PROPERTY, inherited_ids, multiple_message, split_ids
 from rules_requirements.hooks.junit_writer import FILE_PROPERTY, source_file
 from rules_requirements.util import dedupe
 
@@ -193,10 +182,10 @@ def trace_of(item: Any) -> tuple[list[str], str, dict[str, str]]:
     ``ids`` are those of the NEAREST scope that names any (param marks, then
     the function, its class, the module, a package): a nearer declaration
     replaces a farther one, it does not add to it. That is one id, or none;
-    several only for a deprecated multi-id declaration (several ids in one
-    marker, or two declarations in one scope), which the hook records in
-    full so attribution quarantines the case. The nearest declaration naming
-    a level wins, and artifact keys resolve nearest-first.
+    several only for a multi-id declaration (several ids in one marker, or
+    two declarations in one scope), which collection rejects (RR-E101)
+    before any test runs. The nearest declaration naming a level wins, and
+    artifact keys resolve nearest-first.
     """
     ids: list[str] = []
     level = ""
@@ -214,43 +203,30 @@ def trace_of(item: Any) -> tuple[list[str], str, dict[str, str]]:
 
 @_trylast
 def pytest_collection_modifyitems(items: list[Any]) -> None:
-    # Recorded once collection is final — after every conftest's
+    # Checked and recorded once collection is final — after every conftest's
     # collection_modifyitems has added its markers — and before any test
     # runs, so the properties reach the JUnit testcase however the test ends,
     # including tests skipped by @pytest.mark.skip / skipif.
+    errors: dict[Hashable, str] = {}
+    for item in items:
+        for key, subject, ids in _multi_id_declarations(item):
+            errors.setdefault(key, multiple_message(subject, ids))
+    if errors:
+        raise pytest.UsageError("\n".join(errors.values()))
     for item in items:
         _record(item)
 
 
-_WARNED = "_rules_requirements_multi_id_warned"
-
-
-@_tryfirst
-def pytest_runtest_setup(item: Any) -> None:
-    # Warned here, inside the test's own warning capture, and not from a
-    # collection hook: escalated (-W error, filterwarnings = error) it errors
-    # this test instead of aborting the whole session (an internal error).
-    warned: set[Hashable] = getattr(item.config, _WARNED, None) or set()
-    setattr(item.config, _WARNED, warned)
-    for key, subject, ids, (filename, lineno, module) in _multi_id_declarations(item):
-        if key in warned:
-            continue
-        warned.add(key)
-        warnings.warn_explicit(
-            multiple_warning(subject, ids), MultipleRequirementsWarning, filename, lineno, module=module
-        )
-
-
-def _multi_id_declarations(item: Any) -> Iterator[tuple[Hashable, str, list[str], tuple[str, int, Any]]]:
-    """(key, subject, ids, location) of each declaration naming several ids for ``item``.
+def _multi_id_declarations(item: Any) -> Iterator[tuple[Hashable, str, list[str]]]:
+    """(key, subject, ids) of each declaration naming several ids for ``item``.
 
     A declaration is one scope's own: a node's ``rr`` / ``requirements``
     markers, a ``pytest.param(..., marks=...)`` (a scope of its own, nearer
     than the function), and, together with the markers of the same function
     or class, that function's or class's own ``@rr.verifies``. The key
-    identifies the declaration, so it warns once however many tests it
+    identifies the declaration, so it is reported once however many tests it
     applies to (every test of a module, every parameter of a test).
-    ``@rr.verifies`` naming several ids by itself warns when it decorates.
+    ``@rr.verifies`` naming several ids by itself fails when it decorates.
     Ids declared at several scopes (a module marker plus a function marker, a
     param mark plus a function marker, a subclass's declaration plus its
     base's) are not a multi-id declaration: the nearest one wins.
@@ -259,7 +235,7 @@ def _multi_id_declarations(item: Any) -> Iterator[tuple[Hashable, str, list[str]
     param_marks = [m for m in (getattr(callspec, "marks", None) or []) if m.name in MARKERS]
     param_ids = dedupe([i for m in param_marks for i in split_ids(list(m.args))])
     if len(param_ids) > 1:
-        yield (item.nodeid, tuple(param_ids)), f"{item.nodeid}: pytest.param marks", param_ids, _location(item, item)
+        yield (item.nodeid, tuple(param_ids)), f"{item.nodeid}: pytest.param marks", param_ids
 
     fn = getattr(item, "obj", None)
     fn = getattr(fn, "__func__", fn)
@@ -299,26 +275,27 @@ def _multi_id_declarations(item: Any) -> Iterator[tuple[Hashable, str, list[str]
         if node_callspec is not None and nodeid.endswith(f"[{node_callspec.id}]"):
             nodeid = nodeid[: -len(node_callspec.id) - 2]  # one declaration for every parameter
         if len(distinct) > 1:
-            yield (nodeid, tuple(distinct)), f"{nodeid}: marker", distinct, _location(node, item)
+            yield (nodeid, tuple(distinct)), f"{nodeid}: marker", distinct
             continue
         verified = own_rr.get(node_id, [])
         both = dedupe(distinct + verified)
         if distinct and verified and len(verified) < 2 and len(both) > 1:
             # One scope, two declarations: a marker and @rr.verifies on the
             # same function (or class) name different ids.
-            yield (nodeid, "rr.verifies", tuple(both)), f"{nodeid}: marker and rr.verifies", both, _location(node, item)
+            yield (nodeid, "rr.verifies", tuple(both)), f"{nodeid}: marker and rr.verifies", both
 
     # One scope, several classes: sibling bases that no nearer class
     # overrides, naming different ids (each base's own declaration names one).
+    # Only where they decide the case: a nearer declaration (the test's own
+    # marker or @rr.verifies, a param mark) replaces them.
     sources = _inherited_sources(item)
     inherited = dedupe([i for _, ids in sources for i in ids])
-    if cls_node is not None and len(sources) > 1 and len(inherited) > 1:
+    if cls_node is not None and len(sources) > 1 and len(inherited) > 1 and len(trace_of(item)[0]) > 1:
         names = ", ".join(getattr(k, "__qualname__", str(k)) for k, _ in sources)
         yield (
             (cls_node.nodeid, "bases", tuple(inherited)),
             f"{cls_node.nodeid}: inherited from {names}",
             inherited,
-            _location(cls_node, item),
         )
 
 
@@ -359,7 +336,7 @@ def _own_rr(obj: Any) -> Declaration | None:
         return None
     if not isinstance(own, dict):
         return None
-    return _declaration(own.get("own_ids", own.get("ids")) or [], own.get("level"), own.get("artifact"))
+    return _declaration(own.get("ids") or [], own.get("level"), own.get("artifact"))
 
 
 def _own_rr_ids(obj: Any) -> list[str]:
@@ -372,21 +349,8 @@ def _own_rr_ids(obj: Any) -> list[str]:
         return []
     if not isinstance(own, dict):
         return []
-    ids: Any = own.get("own_ids", own.get("ids")) or []
+    ids: Any = own.get("ids") or []
     return split_ids(list(ids))
-
-
-def _location(node: Any, item: Any) -> tuple[str, int, Any]:
-    """(filename, 1-based line, module name) to attribute a warning about ``node`` to."""
-    try:
-        path, lineno, _ = node.reportinfo()
-    except Exception:  # a directory or package node
-        path, lineno = getattr(node, "path", None) or item.path, 0
-    try:
-        module = getattr(getattr(node, "module", None), "__name__", None)
-    except Exception:
-        module = None
-    return str(path), (lineno or 0) + 1, module
 
 
 _WRITTEN = "_rules_requirements_properties"  # item attribute: the property tuples this plugin wrote

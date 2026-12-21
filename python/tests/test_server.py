@@ -609,7 +609,7 @@ def test_cases_attribution_and_move_endpoints(ledger_api):
 
 def test_lock_endpoints(ledger_api, tmp_path):
     lock = tmp_path / "req/verification.rrlock"
-    write(tmp_path, "req/model.yaml", "config:\n  sets_lock: verification.rrlock\n" + LEDGER)
+    write(tmp_path, "req/model.yaml", LEDGER.replace("config: {", 'config: {"sets_lock": "verification.rrlock", ', 1))
     write(
         tmp_path,
         "req/verification.rrlock",

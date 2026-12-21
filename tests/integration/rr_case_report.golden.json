@@ -26,7 +26,7 @@
     "gaps": 1
   },
   "attribution": {
-    "mode": "hybrid",
+    "mode": "model",
     "main_repo": "",
     "variants": [],
     "lock": "tests/integration/rr_case.rrlock",
@@ -48,10 +48,10 @@
     "quarantined": [],
     "issues": [],
     "granularity": {
-      "owned_by_literal": 0,
+      "owned_by_literal": 3,
       "owned_by_pattern": 0,
       "owned_by_whole": 0,
-      "owned_by_tag": 3,
+      "owned_by_tag": 0,
       "coarse_claims": 0
     }
   },
@@ -61,7 +61,7 @@
       "target": "//tests/integration:rr_case_test",
       "path": "plain_assert_codec::cases_after_a_failure_still_run",
       "owner": "REQ-3",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "simulation",
       "declared": [
@@ -74,20 +74,21 @@
       "target": "//tests/integration:rr_case_test",
       "path": "plain_assert_codec::failing_case_fails_its_own_requirement",
       "owner": "REQ-2",
-      "via": "tag",
+      "via": "model",
       "status": "failed",
       "level": "simulation",
       "declared": [
         "REQ-2"
       ],
-      "file": "tests/integration/rr_case_test.cc"
+      "file": "tests/integration/rr_case_test.cc",
+      "message": "terminated by SIGABRT: tests/integration/rr_case_test.cc:13: RR_CHECK(2 + 2 == 5) failed"
     },
     {
       "case": "//tests/integration:rr_case_test#plain_assert_codec::tagged_case_is_traced",
       "target": "//tests/integration:rr_case_test",
       "path": "plain_assert_codec::tagged_case_is_traced",
       "owner": "REQ-1",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "simulation",
       "declared": [
@@ -185,19 +186,11 @@
         {
           "case": "//tests/integration:rr_case_test#plain_assert_codec::tagged_case_is_traced",
           "target": "//tests/integration:rr_case_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "plain_assert_codec::tagged_case_is_traced",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "plain_assert_codec::tagged_case_is_traced",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//tests/integration:rr_case_test"
         }
       ],
       "demanded_level": "simulation",
@@ -229,20 +222,11 @@
         {
           "case": "//tests/integration:rr_case_test#plain_assert_codec::failing_case_fails_its_own_requirement",
           "target": "//tests/integration:rr_case_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "plain_assert_codec::failing_case_fails_its_own_requirement",
+          "via": "model",
           "state": "failed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "plain_assert_codec::failing_case_fails_its_own_requirement",
-          "status": "failed",
-          "level": "simulation",
-          "target": "//tests/integration:rr_case_test",
-          "message": "terminated by SIGABRT: tests/integration/rr_case_test.cc:13: RR_CHECK(2 + 2 == 5) failed"
         }
       ],
       "demanded_level": "simulation",
@@ -274,19 +258,11 @@
         {
           "case": "//tests/integration:rr_case_test#plain_assert_codec::cases_after_a_failure_still_run",
           "target": "//tests/integration:rr_case_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "plain_assert_codec::cases_after_a_failure_still_run",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "plain_assert_codec::cases_after_a_failure_still_run",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//tests/integration:rr_case_test"
         }
       ],
       "demanded_level": "simulation",

@@ -10,10 +10,11 @@ and both are recognised by the source scanner — as is the comment form
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Callable, TypeVar
 
-from rules_requirements.hooks.ids import split_ids, warn_multiple
+from rules_requirements.hooks.ids import E_MULTIPLE, MultipleRequirementsError, check_id, multiple_error, split_ids
 from rules_requirements.hooks.junit_writer import JUnitWriter  # noqa: F401 (re-export)
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -29,8 +30,29 @@ def _ids(ids: tuple[Any, ...]) -> list[str]:
     return [i for i in out if i]
 
 
-def verifies(*ids: Any, level: str = "", artifact: dict[str, str] | None = None) -> Callable[[F], F]:
-    """Declare that the decorated test verifies the ONE requirement ``ids[0]`` at ``level``.
+def _one_id(value: Any) -> str:
+    """``value`` if it is ONE well-formed id; RR-E101 if it names several."""
+    named = split_ids(value) if isinstance(value, (str, list, tuple, set, frozenset)) else []
+    if len(named) > 1:
+        raise multiple_error("rr.verifies", named)
+    # One id however it is spelled (padded, a one-element list), as for the
+    # pytest marker and JUnitWriter; anything else is malformed (RR-E104).
+    return check_id(named[0] if named else value, "rr.verifies")
+
+
+def _reading_old_tree() -> bool:
+    """True inside ``rr migrate apply --stage tags``'s collection check
+    (:mod:`rules_requirements.collect_check` sets ``RR_COLLECT_DUMP``): the
+    one place a pre-0.4 tree that names several ids must still import, so the
+    codemod can read what it is about to rewrite. Nothing there runs a test
+    or writes evidence."""
+    return bool(os.environ.get("RR_COLLECT_DUMP"))
+
+
+def verifies(
+    requirement: str, /, *more: str, level: str = "", artifact: dict[str, str] | None = None
+) -> Callable[[F], F]:
+    """Declare that the decorated test verifies the ONE requirement ``requirement`` at ``level``.
 
     The id is a declared tag; which requirement the case verifies is decided
     by attribution. The nearest declaration wins: a method's decorator
@@ -38,33 +60,37 @@ def verifies(*ids: Any, level: str = "", artifact: dict[str, str] | None = None)
     level and artifact keys are still inherited when the nearer declaration
     does not set them).
 
-    A test case verifies at most one requirement. Several ids — extra
-    arguments, a comma or whitespace list, or stacked decorators naming
-    different ids — are deprecated: every id is still recorded, with a
-    :class:`~rules_requirements.hooks.ids.MultipleRequirementsWarning`, so
-    attribution quarantines the case and it counts for none of them.
+    A test case verifies at most one requirement, so naming several is an
+    error when the module is imported: a second positional id is a
+    ``TypeError``; one string naming several (``"REQ-1, REQ-2"``) or a
+    stacked decorator naming a different id is a
+    :class:`~rules_requirements.hooks.ids.MultipleRequirementsError`
+    (a ``ValueError``, RR-E101). Stacking the same id again is allowed.
     """
+    legacy = _reading_old_tree()
+    if more and not legacy:
+        raise TypeError(
+            f"rr.verifies() takes one requirement id, got {1 + len(more)}; "
+            f"a test case verifies at most one requirement [{E_MULTIPLE}]"
+        )
+    named = split_ids([requirement, *more]) if legacy else [_one_id(requirement)]
 
     def deco(obj: F) -> F:
         prev = getattr(obj, "__rr__", None) or {}
-        new = _ids(ids)
-        named = split_ids(new)
         # Only the object's own declaration (a stacked decorator) is the same
-        # scope: a subclass's ids replace its base class's (nearest wins).
+        # scope: a subclass's id replaces its base class's (nearest wins).
         try:
             own = vars(obj).get("__rr__") or {}
         except TypeError:  # no __dict__
             own = prev
-        own_ids = list(own.get("own_ids", own.get("ids", [])))
-        before = split_ids(own_ids)
-        subject = f"rr.verifies on {getattr(obj, '__qualname__', obj)!r}"
-        if len(named) > 1:
-            warn_multiple(subject, named)
-        elif before and named and named[0] not in before:
-            warn_multiple(f"{subject} (stacked decorators)", before + named)
+        before = split_ids(list(own.get("ids", [])))
+        if before and before != named and not legacy:
+            name = getattr(obj, "__qualname__", obj)
+            raise MultipleRequirementsError(f"rr.verifies: {name} already verifies {', '.join(before)} [{E_MULTIPLE}]")
         obj.__rr__ = {  # type: ignore[attr-defined]
-            "ids": own_ids + new,  # this object's own declaration only
-            "own_ids": own_ids + new,  # kept for readers of 0.2's key
+            # This object's own declaration only (in a pre-0.4 tree read by
+            # the collection check: every id its stacked decorators name).
+            "ids": split_ids(before + named) if legacy else named,
             "level": (level or prev.get("level", "")).lower(),
             "artifact": {**(prev.get("artifact") or {}), **(artifact or {})},
         }

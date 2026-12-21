@@ -122,6 +122,15 @@ class _Validator:
             self.issues.append(Issue("error", "shape", err))
         for msg in self.m.unknown_fields:
             self.rule("unknown-field", msg, None)
+        if self.c.attribution == "hybrid":
+            self.rule_at(
+                "hybrid-mode",
+                "config.attribution: hybrid lets a single-id tag own a case no claim covers; it is transitional "
+                "(claim the cases in the model, `rr migrate apply --stage model`, then drop the key: model is "
+                "the default)",
+                "",
+                Location(self.m.config_file) if self.m.config_file else Location(),
+            )
         self.check_unique_ids()
         for ent in self.m.entities():
             self.check_common(ent)

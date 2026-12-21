@@ -145,7 +145,7 @@ def test_a_case_verifies_at_most_one_requirement(binary, tmp_path):
 
 def test_junit_is_ingested_as_suite_case_keys_with_single_ids(binary, tmp_path):
     _, path = _run(binary, tmp_path)
-    got = {(c.classname, c.name): (c.status, c.requirements) for c in JUnitIngestor().ingest(str(path))}
+    got = {(c.classname, c.name): (c.status, c.declared) for c in JUnitIngestor().ingest(str(path))}
     assert got[("fixture", "check_fails")] == ("failed", ("REQ-2",))
     assert got[("fixture", "comma_id")] == ("error", ())
     assert all(len(reqs) <= 1 for _, reqs in got.values())

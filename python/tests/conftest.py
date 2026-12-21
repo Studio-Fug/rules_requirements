@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import json
 import os
 import subprocess
 import sys
@@ -40,7 +41,7 @@ def _child_interpreter_sees_the_suite_deps():
             os.environ["PYTHONPATH"] = old
 
 
-MODEL = """
+MODEL_BODY = """
 project:
   name: Thermostat
 user_needs:
@@ -80,6 +81,22 @@ test_methods:
     title: Interlock bench test
     level: hil
 """
+
+# Tag-owned on purpose: most tests feed JUnit tags straight to the report, so
+# the shared model is in (explicit) hybrid mode, quiet about it. Model mode,
+# the default since 0.4, is tested where claims are.
+HYBRID = {"attribution": "hybrid", "rules": {"hybrid-mode": "off"}}
+
+
+def shared_model(**config):
+    """The shared model with ``config`` merged into its hybrid config (``rules`` merged key by key)."""
+    merged = {**HYBRID, **config, "rules": {**HYBRID["rules"], **config.get("rules", {})}}
+    return "config: " + json.dumps(merged) + "\n" + MODEL_BODY.lstrip("\n")
+
+
+MODEL = shared_model()
+# The same config, to prepend to a model of a test's own whose cases are tag-owned.
+HYBRID_CONFIG = "config: " + json.dumps(HYBRID) + "\n"
 
 
 def write(tmp_path, name, text):

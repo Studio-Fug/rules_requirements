@@ -257,7 +257,7 @@ def test_case_row_to_dict():
         "t",
         "failed",
         classname="c",
-        requirements=("REQ-1",),
+        declared=("REQ-1",),
         level="hil",
         message="boom\ntrace",
         source="bazel-testlogs/p/t/test.xml",

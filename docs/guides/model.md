@@ -189,7 +189,9 @@ user_needs:
 
 An item has exactly one of `cases` and `whole: true`. The 0.2 forms still
 parse — a bare label, `{target}` or `{target, level}` — as a whole-target claim,
-with a `bare-target-reference` warning (an error from 0.4).
+with a `bare-target-reference` error (a warning before 0.4;
+`config.rules: {bare-target-reference: warning}` relaxes it while you convert
+them).
 
 A malformed item — both or neither of `cases` and `whole: true`, an empty or
 non-list `cases`, `whole: false`, a `reason` without `whole: true` — is a
@@ -237,12 +239,14 @@ turn off. Overlapping selectors of *one* entity are only `redundant-selector`.
 
 | Mode | A case no claim selects | A tag on a claimed case |
 | ---- | ----------------------- | ----------------------- |
-| `hybrid` (the 0.3 default) | owned by its tag, when it declares exactly one id | a cross-check (`tag-mismatch` if it disagrees) |
-| `model` (the 0.4 default) | unowned (`unclaimed-tag` if it has a tag) | a cross-check (`tag-mismatch` if it disagrees) |
+| `model` (the default since 0.4) | unowned (`unclaimed-tag` if it has a tag) | a cross-check (`tag-mismatch` if it disagrees) |
+| `hybrid` (the 0.3 default; transitional, warns `hybrid-mode`) | owned by its tag, when it declares exactly one id | a cross-check (`tag-mismatch` if it disagrees) |
 
 In both modes a case whose evidence names two ids is quarantined, and two
 entities can never claim one case. Hybrid keeps a 0.2 project's tag-based
-attribution working while it moves to claims; model mode is the end state, in
+attribution working while it moves to claims (set `attribution: hybrid`
+explicitly since 0.4; it raises the `hybrid-mode` warning, which
+`config.rules: {hybrid-mode: 'off'}` silences); model mode is the end state, in
 which the model is the single, reviewable record of which case verifies what.
 `rr attribution --suggest` prints the selector to add for every tag-owned
 case, and `rr migrate apply --stage model` writes them all
@@ -382,7 +386,7 @@ model document). Omitted keys keep their defaults.
 | `high_severities` | `[high, critical]` | Severities hoisted into the "not mitigated" banner. |
 | `rules` | see [rules](#rules) | Severity (`error`, `warning`, `off`) of each coverage rule. |
 | `annotation_patterns` | `[]` | Extra regular expressions for source annotations; capture group 1 holds the id list ({doc}`annotations`). |
-| `attribution` | `hybrid` | Who owns a test case no [claim](#claims) covers: `hybrid` lets a single-id tag own it; `model` leaves it unowned (tags only cross-check claims). Neither mode can give a case two owners. |
+| `attribution` | `model` | Who owns a test case no [claim](#claims) covers: `model` leaves it unowned (tags only cross-check claims); `hybrid`, transitional, lets a single-id tag own it and raises `hybrid-mode` (the default was `hybrid` before 0.4). Neither mode can give a case two owners. |
 | `main_repo` | `""` | This repository's apparent name in other modules: `@<main_repo>//x:y` is read as `//x:y`. |
 | `sets_lock` | `""` (none) | The verification-set lock (`verification.rrlock`), relative to the file holding `config:`. `rr validate` checks it against the claims. |
 | `flaky` | `under-verify` | A pass that needed a retry: `accept`, `flag`, `under-verify` or `fail`. |
@@ -471,19 +475,21 @@ error, and so is naming a report-time quarantine (`multi-tag`,
 | `mitigation-unimplemented` | error | No requirement implements a mitigation. |
 | `risk-unacceptable` | warning | The residual risk score exceeds `acceptable_risk_score`. |
 | `unknown-field` | error | A document, entity, note or claim item has a key the model does not know — usually a typo (`satisfes:`) that would silently drop a trace. |
-| `bare-target-reference` | warning | A claim in a 0.2 form (bare label, `{target}`, `{target, level}`). |
+| `bare-target-reference` | error | A claim in a 0.2 form (bare label, `{target}`, `{target, level}`). (A warning before 0.4.) |
 | `whole-target-reference` | warning | A `whole: true` claim without a `reason`. |
 | `glob-selector` | off | A selector with a `*` (turn on to require literal case lists). |
 | `redundant-selector` | warning | Two selectors of one entity on one target overlap. |
 | `multi-parent-refines` | error | A requirement refines two or more parents. Refines must form a tree, so each test case's evidence rolls up one chain of requirements ({ref}`derived-verdicts`); `rr report` exits 2 and the web editor refuses the save. |
 | `multi-parent-implements` | error | A requirement that implements a mitigation has another parent: a second mitigation, or a requirement it refines. A mitigation's VERIFIED is derived from its implementing requirements, so each case would roll up two chains ({ref}`derived-verdicts`); `rr report` exits 2 and the web editor refuses the save. |
 | `parent-with-claims` | warning | A requirement refined by others also claims cases of its own. |
+| `hybrid-mode` | warning | `config.attribution: hybrid`: a single-id tag may own a case no claim covers. Claim the cases (`rr migrate apply --stage model`) and drop the key. |
 | `lock-stale` | error | `attribution: model`: no claim of a lock entry's owner selects it. Either mode: an entry of a `suite:`/`record:` pseudo-target the evidence does not hold, whose owner now owns its case path under a target that ran (re-lock with `--allow-removals`). |
 
 The 0.3 rules `coarse-claim`, `tag-mismatch`, `unclaimed-tag`,
 `suite-level-requirement`, `duplicate-case`, `level-mismatch`,
-`same-path-multiple-owners` and `multi-verifies-annotation` are configured
-here too; they are raised when evidence is attributed or annotations are scanned.
+`same-path-multiple-owners` and `multi-verifies-annotation` (an error by
+default since 0.4) are configured here too; they are raised when evidence is
+attributed or annotations are scanned.
 
 Projects that deliberately carry extra keys (a `jira:` link, a note's
 `priority:`) set the rule to `warning` or `off`; the tools keep such keys

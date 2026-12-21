@@ -503,7 +503,7 @@
         },
         "evidence": {
           "type": "array",
-          "description": "DEPRECATED (0.3.x only): the owned members in the 0.2 shape.",
+          "description": "REMOVED in 0.4 (written by 0.3 only): the owned members in the 0.2 shape. rr check-report still checks it where present.",
           "items": {
             "type": "object",
             "required": [
@@ -699,6 +699,10 @@
         },
         "file": {
           "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "description": "A failed or error case's message: its first line, at most 300 characters (since 0.4)."
         },
         "synthetic": {
           "const": true

@@ -4,7 +4,7 @@ import pathlib
 import subprocess
 
 import pytest
-from conftest import MODEL, write
+from conftest import HYBRID_CONFIG, MODEL, shared_model, write
 
 from rules_requirements.case_keys import CaseKey
 from rules_requirements.server.workspace import Workspace, WorkspaceError, entity_payload, summary_rows
@@ -228,7 +228,8 @@ def test_rename_is_transactional_and_keeps_everything(repo):
     text = path.read_text().replace(
         "    title: Cut the heater at 35 C\n", "    title: Cut the heater at 35 C\n    # keep me\n    jira: ABC-1\n"
     )
-    path.write_text("config: {rules: {unknown-field: warning}}\n" + text)
+    config = shared_model(rules={"unknown-field": "warning"}).split("\n", 1)[0]
+    path.write_text(config + "\n" + text.split("\n", 1)[1])
     ws = Workspace(root=str(repo), model_paths=["req"])
     ws.rename("REQ-3", "REQ-30")
     new = path.read_text()
@@ -327,7 +328,11 @@ def test_a_failed_write_changes_nothing(repo, monkeypatch):
 def test_mixed_line_endings_are_kept_line_by_line(repo):
     path = repo / "req" / "model.yaml"
     lines = path.read_bytes().split(b"\n")
-    mixed = b"".join(line + (b"\r\n" if i % 2 else b"\n") for i, line in enumerate(lines[:-1]))
+    title = b"    title: Accept setpoints"
+    mixed = b"".join(
+        line + (b"\r\n" if line.startswith(title) or (i % 2 and b"Keep the room" not in line) else b"\n")
+        for i, line in enumerate(lines[:-1])
+    )
     path.write_bytes(mixed)
     ws = Workspace(root=str(repo), model_paths=["req"])
     ws.update("REQ-2", {**edit_dict(ws, "REQ-2"), "title": "Accept 5..30 C"})
@@ -660,6 +665,7 @@ def test_precheck_is_a_dry_run_with_the_set_it_would_give(ledger):
 
 
 def test_the_case_ledger_reads_owners_from_the_attribution(ledger):
+    write(ledger, "req/model.yaml", HYBRID_CONFIG + LEDGER_REQS)  # a tag owns what no claim covers
     write_testlog(ledger, "//t:tag_test", [("t", "passed", ""), ("u", "passed")])
     write(
         ledger,
@@ -902,7 +908,7 @@ def test_a_move_attribution_would_resolve_elsewhere_is_refused(ledger):
     write(
         ledger,
         "req/model.yaml",
-        LEDGER_REQS.replace(
+        (HYBRID_CONFIG + LEDGER_REQS).replace(
             "    title: Accept setpoints\n",
             "    title: Accept setpoints\n    verified_by: [{target: //t:tag_test, cases: ['suite::t']}]\n",
         ),
@@ -924,6 +930,7 @@ def test_a_move_attribution_would_resolve_elsewhere_is_refused(ledger):
 
 
 def test_a_tag_owned_case_cannot_be_moved_to_none(ledger):
+    write(ledger, "req/model.yaml", HYBRID_CONFIG + LEDGER_REQS)  # a tag owns what no claim covers
     write(
         ledger,
         "bazel-testlogs/t/tag_test/test.xml",
@@ -939,6 +946,7 @@ def test_a_tag_owned_case_cannot_be_moved_to_none(ledger):
 
 
 def test_a_claim_taking_a_case_from_its_tag_says_so(ledger):
+    write(ledger, "req/model.yaml", HYBRID_CONFIG + LEDGER_REQS)  # a tag owns what no claim covers
     write(
         ledger,
         "bazel-testlogs/t/tag_test/test.xml",
@@ -1054,7 +1062,7 @@ def test_a_quarantine_that_would_name_another_entity_is_refused(tmp_path):
     # by its tag, REQ-1) and b_test's (claimed by REQ-2) are quarantined already.
     # REQ-3 claiming a_test's is no static pair (no other claim selects it),
     # but it would make the quarantine name REQ-3: a new conflict.
-    reqs = LEDGER_REQS.replace(
+    reqs = (HYBRID_CONFIG + LEDGER_REQS).replace(
         '    verified_by:\n      - target: //t:ctl_test\n        cases: ["suite::a", "suite::b"]\n', ""
     )
     reqs = reqs.replace(

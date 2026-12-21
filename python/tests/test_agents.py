@@ -472,17 +472,7 @@ def owned_ws(tmp_path):
     return Workspace(root=str(tmp_path), model_paths=["req"], evidence_paths=["bazel-testlogs"], scan=False)
 
 
-def _no_raw_tags(monkeypatch):
-    from rules_requirements import ingest
-
-    def boom(self, entity_id):
-        raise AssertionError(f"an agent read raw tags: Evidence.for_id({entity_id!r})")
-
-    monkeypatch.setattr(ingest.Evidence, "for_id", boom)
-
-
 def test_agent_context_is_the_verification_set_never_the_tags(owned_ws, monkeypatch):
-    _no_raw_tags(monkeypatch)
     ctx = ctx_of(owned_ws)
     labels = lambda rid: [label for label, _ in linked_tests(ctx, rid)]  # noqa: E731
     assert [x.split(" (")[0] for x in labels("REQ-1")] == ["//t:agent_test#tests.test_ctl::test_heat"]
@@ -513,7 +503,6 @@ def test_agent_proposals_never_carry_ownership(owned_ws):
 
 
 def test_assign_cases_proposes_one_owner_into_the_worksheet(owned_ws, monkeypatch):
-    _no_raw_tags(monkeypatch)
     model_text = pathlib.Path(os.path.join(owned_ws.root, "req/model.yaml")).read_text(encoding="utf-8")
     both = "//t:agent_test#tests.test_ctl::test_both"
     orphan = "//t:agent_test#tests.test_ctl::test_orphan"

@@ -87,7 +87,9 @@ def _kv(pairs: list[str] | None) -> dict[str, str]:
 
 # Claim conflicts `rr migrate` exists to resolve: it plans and applies on a
 # model that still has them (every other error still stops it).
-_MIGRATE_TOLERATES = ("shared-case", "same-code-multiple-owners")
+# The migration commands read models that are not valid yet: shared targets,
+# and 0.2 claim forms (bare-target-reference, an error by default since 0.4).
+_MIGRATE_TOLERATES = ("shared-case", "same-code-multiple-owners", "bare-target-reference")
 
 
 def _with_lock(model: Model, sets_lock: str = "", no_lock: bool = False) -> Model:
@@ -180,6 +182,7 @@ _FAMILY = {
             "bare-target-reference",
             "whole-target-reference",
             "parent-with-claims",
+            "hybrid-mode",
         ),
         "claims",
     ),
@@ -810,7 +813,7 @@ def _migrate_apply_model(args: argparse.Namespace, doc: Mapping[str, Any]) -> in
     if not model_paths:
         print("rr migrate: --stage model needs the model (--model, or the worksheet's inputs)", file=sys.stderr)
         return 2
-    model, ok = _load(model_paths, quiet=True)
+    model, ok = _load(model_paths, quiet=True, tolerate=("bare-target-reference",))
     if not ok:
         print("rr: requirements model is invalid (see above)", file=sys.stderr)
         return 2
@@ -892,8 +895,8 @@ def _migrate_apply_model(args: argparse.Namespace, doc: Mapping[str, Any]) -> in
         f"{n} selector(s) for {len(stage.data)} entit{'y' if len(stage.data) == 1 else 'ies'}; over the evidence "
         f"given, the owner table ({stage.owners} case(s)) is unchanged under attribution: model and check_claims "
         f"passes{unseen}. Cases in neither the evidence nor the worksheet were not seen: re-run `rr attribution "
-        "--check` over every lane's evidence. Next: set config.attribution: model (and sets_lock), then "
-        "`rr sets lock --write`",
+        "--check` over every lane's evidence. Next: drop config.attribution: hybrid (model is the default) "
+        "or set it to model, set config.sets_lock, then `rr sets lock --write`",
         file=sys.stderr,
     )
     return 0
@@ -1687,8 +1690,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra arguments for the collection check's pytest, one shell-quoted string (e.g. "
         '"-c pytest.ini --rootdir . -p myplugin", "--ignore=scripts"). Both collections run from --root with no '
         "path argument, so the project's ini (testpaths included) picks what is collected; name paths here to "
-        "collect others. With --strict-markers, pass '-p rules_requirements.hooks.pytest_plugin' if the project "
-        "loads rr's plugin that way",
+        "collect others. Do not load rr's JUnit plugin here: the check registers rr's markers itself, and the "
+        "plugin would refuse the multi-id tags it reads",
     )
     ma.set_defaults(func=cmd_migrate_apply)
     mv = msub.add_parser(

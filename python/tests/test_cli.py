@@ -3,7 +3,7 @@ import json
 import sys
 
 import pytest
-from conftest import MODEL, junit, write
+from conftest import MODEL, junit, shared_model, write
 
 import rules_requirements
 from rules_requirements import cli
@@ -180,7 +180,7 @@ def test_ingest_with_extra_ingestor_spec(capsys, tmp_path, monkeypatch):
     (tmp_path / "noop_ing.py").write_text(
         "from rules_requirements.ingest import Ingestor, TestCase\n"
         "class N(Ingestor):\n    name='noop'\n    suffixes=('.noop',)\n"
-        "    def ingest(self, p):\n        return [TestCase(name='n', status='passed', requirements=('REQ-1',))]\n"
+        "    def ingest(self, p):\n        return [TestCase(name='n', status='passed', declared=('REQ-1',))]\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     f = write(tmp_path, "r.noop", "x")
@@ -263,8 +263,8 @@ def test_case_appends_one_case(capsys, tmp_path, monkeypatch):
         ("bench.boot", "boot banner", "failed"),
     ]
     flash, boot = cases
-    assert flash.requirements == ("REQ-21",) and flash.level == "hitl" and "rr.file" not in flash.properties
-    assert boot.requirements == () and boot.artifact == {"fw": "1.2"} and boot.message == "no banner in 30 s"
+    assert flash.declared == ("REQ-21",) and flash.level == "hitl" and "rr.file" not in flash.properties
+    assert boot.declared == () and boot.artifact == {"fw": "1.2"} and boot.message == "no banner in 30 s"
     assert boot.properties["rr.file"] == "scripts/bench.sh" and boot.duration == 2.5
 
 
@@ -624,30 +624,32 @@ def test_serve_reads_lane_target_files(tmp_path):
 
 
 def test_scan_and_report_raise_multi_verifies_annotation(capsys, model_path, tmp_path):
-    """Release review: `rr scan`, `rr check-annotations` and `rr report --scan`
-    raise multi-verifies-annotation (a warning; an error under --strict or when
-    configured), where they used to print 'all references resolve.'"""
+    """`rr scan`, `rr check-annotations` and `rr report --scan` raise
+    multi-verifies-annotation: an error by default since 0.4 (a warning when
+    configured so, which --strict escalates again)."""
     write(tmp_path, "tests/test_a.py", "# @rr.verifies(REQ-1, REQ-2)\ndef test_foo(): ...\n")
     write(tmp_path, "tests/a_test.cc", "// @rr(REQ-1, REQ-2)\nTEST(A, B) {}\n")
+    warn = write(tmp_path, "warn/model.yaml", shared_model(rules={"multi-verifies-annotation": "warning"}))
     for cmd in ("scan", "check-annotations"):
         rc, _, err = run(capsys, cmd, "--model", model_path, "--root", str(tmp_path))
-        assert rc == 0 and err.count("warning: [multi-verifies-annotation]") == 2, err
+        assert rc == 1 and err.count("error: [multi-verifies-annotation]") == 2, err
         assert "tests/test_a.py:1: def test_foo verifies REQ-1, REQ-2" in err
-        rc, _, err = run(capsys, cmd, "--model", model_path, "--root", str(tmp_path), "--strict")
+        rc, _, err = run(capsys, cmd, "--model", warn, "--root", str(tmp_path))
+        assert rc == 0 and err.count("warning: [multi-verifies-annotation]") == 2, err
+        rc, _, err = run(capsys, cmd, "--model", warn, "--root", str(tmp_path), "--strict")
         assert rc == 1 and "error: [multi-verifies-annotation]" in err
-    off = write(tmp_path, "off/model.yaml", "config: {rules: {multi-verifies-annotation: 'off'}}\n" + MODEL)
+    off = write(tmp_path, "off/model.yaml", shared_model(rules={"multi-verifies-annotation": "off"}))
     rc, _, err = run(capsys, "scan", "--model", off, "--root", str(tmp_path))
     assert rc == 0 and "multi-verifies-annotation" not in err
-    as_error = write(tmp_path, "err/model.yaml", "config: {rules: {multi-verifies-annotation: error}}\n" + MODEL)
-    rc, _, _ = run(capsys, "scan", "--model", as_error, "--root", str(tmp_path))
-    assert rc == 1
     out = tmp_path / "r.json"
-    args = ("report", "--model", model_path, "--evidence", "--scan", "--root", str(tmp_path), "--json", str(out))
-    rc, _, err = run(capsys, *args)
+    args = ("report", "--evidence", "--scan", "--root", str(tmp_path), "--json", str(out))
+    rc, _, err = run(capsys, *args, "--model", warn)
     assert rc == 0 and "multi-verifies-annotation x2" in err, err
     issues = [
         i for i in json.loads(out.read_text())["attribution"]["issues"] if i["code"] == "multi-verifies-annotation"
     ]
     assert len(issues) == 2 and issues[0]["severity"] == "warning"
-    rc, _, err = run(capsys, *args, "--strict")
+    rc, _, err = run(capsys, *args, "--model", warn, "--strict")
     assert rc == 1 and "ATTRIBUTION ERROR: [multi-verifies-annotation]" in err
+    rc, _, err = run(capsys, *args, "--model", model_path)
+    assert rc == 1 and "ATTRIBUTION ERROR: [multi-verifies-annotation]" in err, err

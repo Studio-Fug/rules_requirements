@@ -122,7 +122,8 @@ BASIS_BOTH = "own+derived"
 @dataclass
 class EvidenceRef:
     """One piece of evidence as it applies to one entity: a view of one owned
-    member of its verification set (kept for 0.3.x readers of ``evidence``)."""
+    member of its verification set (the Markdown and HTML evidence lines and
+    the editor read it; the JSON report writes members instead)."""
 
     name: str
     status: str
@@ -157,7 +158,7 @@ class Verdict:
     provided: str = ""  # best passing level
     stale: bool = False
     pyramid_violation: bool = False
-    # A view of the owned members (0.3.x compatibility): the cases it owns, with their states.
+    # A view of the owned members: the cases it owns, with their states.
     evidence: list[EvidenceRef] = field(default_factory=list)
     implemented_in: list[Reference] = field(default_factory=list)
     verified_in: list[Reference] = field(default_factory=list)
@@ -966,14 +967,11 @@ def _unpinned(member: Member) -> bool:
 
 
 def _unattributed(att: Attribution) -> list[Gap]:
-    """Failures no requirement owns: ``unattributed-failure`` (and, for
-    0.3.x readers, the same as ``untraced-failure``)."""
+    """Failures no requirement owns: ``unattributed-failure``."""
     gaps = []
     for key, res in att.cases.items():
         if res.is_failure and key not in att.owner and att.quarantine_of(key) is None:
             gaps.append(Gap("unattributed-failure", key.target, f"{key} {res.status} and is owned by no requirement"))
-            name = res.cases[0].full_name if res.cases else str(key)
-            gaps.append(Gap("untraced-failure", key.target, f"{name} {res.status} and traces to no requirement"))
     affected = {m.target for ms in att.members.values() for m in ms if m.state == ERROR}
     for target, run in att.targets.items():
         if run.taint and target not in affected:
@@ -984,8 +982,4 @@ def _unattributed(att: Attribution) -> list[Gap]:
                     f"{target}: {run.taint_message} (a failure of the whole target run; no member is affected)",
                 )
             )
-            for case in run.taint:
-                gaps.append(
-                    Gap("untraced-failure", target, f"{case.full_name} {case.status} and traces to no requirement")
-                )
     return gaps

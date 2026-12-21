@@ -18,9 +18,9 @@ and checks that
   pseudo-member: an ``error`` one names no case of the report and sits on a
   tainted or synthetic-only target, and a ``missing`` or ``not-run`` one names
   no case of the report (only a ``moved`` or ``quarantined`` member may);
-* the ``evidence[]`` compatibility view of each entity is exactly the view of
-  its owned members, so a 0.3.x reader of ``evidence[]`` sees the same
-  partition;
+* where an entity still carries the ``evidence[]`` view (reports written by
+  0.3; 0.4 writes none), it is exactly the view of its owned members, so a
+  0.3.x reader of ``evidence[]`` sees the same partition;
 * no quarantined case is owned; a quarantine's ``entities`` is a list of ids,
   the entities holding the case as a ``quarantined`` member are exactly the
   verifiable ones it names, each of them reads INVALID, and the ids it names
@@ -397,10 +397,10 @@ def check_report(doc: Mapping[str, Any]) -> list[str]:
                     + " (refines, satisfies, method, mitigates or implemented_by)"
                 )
 
-    # The 0.3.x evidence[] view: exactly the owned members, nothing else.
+    # The evidence[] view a 0.3 report carries: exactly the owned members, nothing else.
     for section in (*VERIFIABLE_SECTIONS, *OTHER_SECTIONS):
         for ent in _list(doc, section, problems):
-            if not isinstance(ent, dict) or not isinstance(ent.get("id"), str):
+            if not isinstance(ent, dict) or not isinstance(ent.get("id"), str) or "evidence" not in ent:
                 continue
             eid = ent["id"]
             evidence = ent.get("evidence") or []

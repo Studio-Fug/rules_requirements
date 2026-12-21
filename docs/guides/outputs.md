@@ -81,7 +81,7 @@ id. *Configurable* means `config.rules` can set the rule to `warning` or `off`
 | `lock-stale` | error | yes | Lock: `rr sets lock --write --allow-removals`, or restore the claim that selected the entry. |
 | `lock-owner-changed` | error | no | Lock: `rr sets lock --write`, after checking that the case's new owner is right. |
 | `lock-invalid` | error | no | Lock: fix `config.sets_lock` or rewrite the lock with `rr sets lock --write`. |
-| `multi-verifies-annotation` | warning | yes | Resolve (only with `--scan`): name one id per *verifies* annotation. |
+| `multi-verifies-annotation` | error | yes | Resolve (only with `--scan`): name one id per *verifies* annotation. |
 
 Besides these, `--fail-on gaps` fails on every other gap kind of
 {ref}`the gap queue <gaps>`: `unpinned-sets` (lock: set `config.sets_lock`
@@ -124,8 +124,8 @@ lists it —, if an owned member is no row of `cases` owned by its entity, if
 an owner is not a scalar id, if a quarantined case is owned, if the entities
 holding a quarantined case are not exactly the ones its quarantine names (a
 list of ids that follows from its code), if one of them does not read
-INVALID, if an entity's `evidence` is not exactly the view of its owned
-members, if the counts (summary, sets, per-target counts, granularity)
+INVALID, if an entity's `evidence` (written by 0.3 only) is not exactly the
+view of its owned members, if the counts (summary, sets, per-target counts, granularity)
 disagree with the rows they count, or if the file names a key twice in one
 object (a duplicate `owner` reads differently to different parsers); `2` if
 the file is not a `rules_requirements/report/v2` report.
@@ -184,7 +184,7 @@ a golden file and reviewed as a diff. Its JSON Schema is
 Every entity object has `id`, `title`, `status` and `basis` (`own`, `derived`
 or `own+derived`: whether its verdict rests on its own set, on other
 entities' verdicts — listed in `derived_from` — or both), plus `description`,
-`open_notes` (`[{kind, text}]`) and `evidence` when present. User needs,
+`open_notes` (`[{kind, text}]`) when present. User needs,
 requirements and mitigations also carry their {ref}`verification set
 <evidence>`: `set` counts its members (`complete`, `members`, `passed`,
 `failed`, `error`, `skipped`, `missing`, `not_run`, `moved`, `quarantined`)
@@ -196,13 +196,10 @@ of `cases` owned by that entity, and no case key is an owned member of two
 entities. The others are pseudo-members (`missing`, `not-run`, `moved`,
 `quarantined`, and an `error` for a case a tainted target did not report).
 
-`evidence` is the 0.2 view of the owned members, kept for 0.3.x readers: each
-entry is `{name, status, level}` — the case path, its member state, its level —
-with, when applicable, `target` (the build label or pseudo-target),
-`stale: true`, and `message` (the first line, at most 300 characters, of a
-failure). Since 0.3 a whole-target claim lists the target's cases, so
-`kind: "target"` entries no longer occur, and a quarantined case is listed for
-no entity.
+0.3 also wrote `evidence`, the 0.2 view of the owned members (`{name,
+status, level}` per entry). 0.4 removed it: read the owned `members`
+instead (`case`, `target`, `state`, `level`, `stale`), and a failure's
+message from the case's row in `cases`.
 
 | Section | Additional keys |
 | ------- | --------------- |

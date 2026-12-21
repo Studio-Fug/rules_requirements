@@ -31,7 +31,9 @@ jobs:
 
   python:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # actions/setup-python has no 3.9 for the Ubuntu 26.04 that ubuntu-latest
+    # now is: 3.9 runs on 24.04.
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +152,7 @@ jobs:
           python -m venv /tmp/wheel && /tmp/wheel/bin/pip install dist/*.whl
           /tmp/wheel/bin/rr validate tests/integration/model.yaml
           /tmp/wheel/bin/python -c "import rules_requirements._vendor.yaml, rules_requirements.hooks.pytest_plugin"
-          /tmp/wheel/bin/rr --version | grep -q "0.3.0"
+          /tmp/wheel/bin/rr --version | grep -q "0.4.0"
           XML_OUTPUT_FILE=/tmp/c.xml /tmp/wheel/bin/rr case --name x --requirement REQ-1
           grep -q 'value="REQ-1"' /tmp/c.xml
           /tmp/wheel/bin/rr cases --evidence python/tests/fixtures/migrate/pyrepo/evidence

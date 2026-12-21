@@ -12,6 +12,10 @@ extra steps the pin bump below lists): the first half runs on 0.2 (`rr cases`,
 in hybrid mode, writes the claims with `rr migrate apply --stage model` and
 locks the sets. {doc}`../one-test-case-one-requirement` explains the rule
 itself.
+
+On 0.4 a multi-id tag no longer collects, imports or compiles, and `model` is
+the default mode: run the first half on 0.2 or 0.3, and see
+{ref}`what-0-4-changes` for the second.
 ```
 
 A test case should verify **at most one** requirement. A set of test cases may
@@ -57,8 +61,8 @@ On 0.3:
 
 7. **Pin 0.3 in hybrid mode.** Bump the pin. Turn every target two entities
    still share into per-case selectors, so the model is valid; keep
-   `attribution: hybrid` (the default), so the single-id tags keep owning
-   their cases. Confirm with `rr attribution --check` that nothing is
+   `attribution: hybrid` (the 0.3 default; on 0.4 write it explicitly), so
+   the single-id tags keep owning their cases. Confirm with `rr attribution --check` that nothing is
    quarantined before merging.
 8. **Move to model mode.** `rr migrate apply --stage model` writes an explicit
    selector for every case each entity owns today and proves the owner table
@@ -706,7 +710,8 @@ bump fixes the shared targets, which 0.2 cannot express per case.
    `rr sets lock --write --allow-removals` drops them); resolve the rest
    ({ref}`gap-issues` says how for each); or set a configurable rule `off`
    under `config.rules`; or stop gating on gaps until step 8.
-3. Keep `attribution: hybrid`, the 0.3 default: a single-id tag still owns
+3. Keep `attribution: hybrid`, the 0.3 default (on 0.4 write
+   `config.attribution: hybrid`, which warns `hybrid-mode`): a single-id tag still owns
    a case that no claim covers, so every module whose tags you rewrote keeps
    its owners. Set `config.main_repo` if other modules refer to your
    targets as `@your_repo//...`.
@@ -726,6 +731,7 @@ set spans the software and HITL lanes reads INCOMPLETE in each lane's
 report and VERIFIED only in a report over both lanes' evidence. Announce it
 as a correction, not a regression.
 
+(stage-model)=
 ## Moving to model mode: `rr migrate apply --stage model`
 
 In hybrid mode a tag can still own a case, and a test deleted or renamed
@@ -808,11 +814,36 @@ whole-target claims are per case (or carry a reason), and `config.variants`
 for targets that run the same test code. Record the policy and why you chose
 it in your development plan ({ref}`standards-one-owner`).
 
+(what-0-4-changes)=
 ## What 0.4 changes
 
-v0.4.0 makes `attribution: model` the default (hybrid warns
-`hybrid-mode`) and multi-id authoring impossible: a collection, import or
-compile error. A project that has finished this guide needs no changes.
+v0.4.0 finishes the rule: `attribution: model` is the default, and multi-id
+authoring is impossible ({ref}`multi-id-deprecation`). The
+[release notes](../release-notes.md) list every change.
+
+- **Finished this guide** (`attribution: model` in the config, single-id tags,
+  `{target, cases}` claims): bump the pin; nothing else changes.
+- **In model mode without writing the key** (a model that never relied on
+  a tag owning a case): nothing either; the default is now what you have.
+- **Still in hybrid mode by default** (no `attribution` key, tags owning
+  cases no claim covers): the bump would leave those cases unowned
+  (`unclaimed-tag`) and their requirements UNVERIFIED or INCOMPLETE. Run
+  `rr migrate apply --stage model` ({ref}`stage-model`) first; on 0.4 it
+  still reads such a model as hybrid, so the owner table it proves unchanged
+  is 0.3's. Or write `config.attribution: hybrid` to keep
+  0.3's verdicts for now (it warns `hybrid-mode`, an error under
+  `--strict`; `config.rules: {hybrid-mode: 'off'}` silences it).
+- **0.2 claim forms** (a bare label, `{target}`, `{target, level}`) are now a
+  `bare-target-reference` error: convert them to `{target, cases: [...]}` or
+  `{target, whole: true, reason: ...}`, or set the rule to `warning`.
+- **Multi-id *verifies* annotations** are now a `multi-verifies-annotation`
+  error under `rr scan`, `rr check-annotations` and `rr report --scan`.
+- **Multi-id tags** fail where they are written: pytest exits 4 at
+  collection, `@rr.verifies` raises at import, `JUnitWriter` raises,
+  `RR_VERIFIES` and `rr::verifies!` take one id (a second fails the test),
+  and an `rr_node_test` case naming two ids fails. `rr migrate apply --stage
+  tags` still reads such a tree to rewrite it, but its tests do not run until
+  it has.
 
 ## Smaller 0.3 changes
 
@@ -824,9 +855,5 @@ notice (the [release notes](../release-notes.md) list every change):
   in the `unknown-id` gap.
 - `summary.test_cases` counts case keys (retries, runs, shards and evidence
   roots merged; target-scope results not counted), not raw results.
-- `TestCase.requirements` is a deprecated alias of `TestCase.declared`; it
-  still reads, writes and works in `dataclasses.replace(case,
-  requirements=...)`, but `dataclasses.asdict()` names the field `declared`,
-  and passing both `declared=` and `requirements=` to the constructor is a
-  `TypeError` (two sets of ids for one case: neither may silently win), even
-  `declared=()` or another case's `declared`.
+- `TestCase.requirements` was a deprecated alias of `TestCase.declared` in
+  0.3 (`dataclasses.asdict()` names the field `declared`); 0.4 removed it.
