@@ -197,6 +197,9 @@ class Config:
     # can give a case two owners. "model" is the default since 0.4; "hybrid"
     # raises the `hybrid-mode` warning.
     attribution: str = "model"
+    # Whether the model wrote `attribution:` (a 0.3 model without it relied on
+    # the hybrid default; `rr migrate apply --stage model` reads it as such).
+    attribution_set: bool = field(default=False, compare=False)
     # The apparent name other modules give this repository: "@<main_repo>//x:y"
     # is read as "//x:y".
     main_repo: str = ""
@@ -465,6 +468,8 @@ def _parse_attribution(raw: Mapping[str, Any], kwargs: dict[str, Any], errors: l
             errors.append(f"config.{key}: must be one of {allowed}, got {raw[key]!r}")
         else:
             kwargs[key] = value
+            if key == "attribution":
+                kwargs["attribution_set"] = True
     if "main_repo" in raw:
         name = raw["main_repo"]
         if not isinstance(name, str) or not labels.is_repo_name(name.strip()):

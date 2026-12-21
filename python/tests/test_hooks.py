@@ -628,9 +628,11 @@ def test_rr_verifies_names_one_id_or_fails_at_import():
     for several in ("REQ-1, REQ-2", "REQ-1 REQ-2", ["REQ-1", "REQ-2"]):
         with pytest.raises(MultipleRequirementsError, match=r"rr.verifies names REQ-1, REQ-2; .* \[RR-E101\]"):
             rr.verifies(several)
-    for bad in ("", "  ", ["REQ-1"]):
+    for bad in ("", "  ", []):
         with pytest.raises(ValueError, match=r"RR-E10[14]"):
             rr.verifies(bad)
+    for one in (["REQ-1"], " REQ-1 ", "REQ-1,"):  # one id however spelled, as for the marker
+        assert rr.verifies(one)(lambda: None).__rr__["ids"] == ["REQ-1"]
     with pytest.raises(TypeError):
         rr.verifies(7)
 
@@ -640,7 +642,7 @@ def test_rr_verifies_names_one_id_or_fails_at_import():
         def test_z():
             pass
 
-    with pytest.raises(ValueError, match=r"^rr.verifies: .*test_z already verifies REQ-1 \[RR-E101\]$"):
+    with pytest.raises(MultipleRequirementsError, match=r"^rr.verifies: .*test_z already verifies REQ-1 \[RR-E101\]$"):
         stacked()
     assert issubclass(MultipleRequirementsError, ValueError)
 
@@ -1755,3 +1757,47 @@ def test_rr_verifies_two_ids_is_a_type_error_except_in_the_collection_check(monk
         pass
 
     assert test_old.__rr__["ids"] == ["REQ-1", "REQ-2", "REQ-3"] and test_old.__rr__["level"] == "hil"
+
+
+_SIBLING_BASES = """
+import unittest
+from rules_requirements import rr
+
+@rr.verifies("REQ-1")
+class A:
+    pass
+
+@rr.verifies("REQ-2")
+class B:
+    pass
+
+class Own(A, B, unittest.TestCase):
+    @rr.verifies("REQ-3")
+    def test_own(self):
+        pass
+"""
+
+
+def test_sibling_bases_only_fail_where_they_decide_the_case(tmp_path):
+    # A test's own id replaces its sibling bases' (nearest wins): one id, valid.
+    (tmp_path / "test_bases.py").write_text(_SIBLING_BASES)
+    proc, out, cases = _run_pytest(tmp_path)
+    assert proc.returncode == 0, out
+    assert cases["test_own"].declared == ("REQ-3",)
+    sys.path.insert(0, str(tmp_path))
+    try:
+        import test_bases
+
+        rr_unittest.check_suite(unittest.defaultTestLoader.loadTestsFromTestCase(test_bases.Own))
+        # A test without one gets both bases' ids: refused, under both runners.
+        inherits = type("Inherits", (test_bases.A, test_bases.B, unittest.TestCase), {"test_x": lambda self: None})
+        with pytest.raises(MultipleRequirementsError, match=r"inherited from A, B names REQ-1, REQ-2"):
+            rr_unittest.check_suite(unittest.defaultTestLoader.loadTestsFromTestCase(inherits))
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("test_bases", None)
+    (tmp_path / "test_bases.py").write_text(
+        _SIBLING_BASES + "\nclass Inherits(A, B, unittest.TestCase):\n    def test_x(self):\n        pass\n"
+    )
+    proc, out, _ = _run_pytest(tmp_path)
+    assert proc.returncode == 4 and "test_bases.py::Inherits: inherited from A, B names REQ-1, REQ-2" in out, out

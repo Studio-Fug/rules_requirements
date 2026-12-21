@@ -959,9 +959,12 @@ def model_stage(
 
     stage = ModelStage()
     # The owners being made explicit are the hybrid ones (tags own unclaimed
-    # cases), whatever the model's mode: model is the default since 0.4, so a
-    # 0.3 model that relied on the hybrid default reads as model mode now.
-    hybrid = replace(model, config=replace(model.config, attribution="hybrid"))
+    # cases). Model is the default since 0.4, so a model that does not write
+    # `attribution:` is read as 0.3 read it, hybrid; one that writes it is
+    # read as written.
+    hybrid = (
+        model if model.config.attribution_set else replace(model, config=replace(model.config, attribution="hybrid"))
+    )
     before = attribute(hybrid, evidence)
     stage.owners = len(before.owner)
     for q in before.quarantined:

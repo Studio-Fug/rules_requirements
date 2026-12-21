@@ -97,7 +97,12 @@ pub fn record(id: &str, level: &str) {
     let id = parts[0];
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("");
-    let first = DECLARED.with(|d| {
+    // libtest names each test's thread after the test. Where it runs tests on
+    // the main thread instead (no threads, or its thread-limit fallback), the
+    // name tells no test from the next: no guard then, and a second id still
+    // reaches the evidence, where attribution quarantines the case.
+    let guarded = !test.is_empty() && test != "main";
+    let first = !guarded || DECLARED.with(|d| {
         let mut d = d.borrow_mut();
         match d.as_ref() {
             Some((t, prev)) if t == test => {

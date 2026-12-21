@@ -303,3 +303,13 @@ def test_stage_model_notes_every_skipped_case_it_claims(capsys, tmp_path, monkey
     err = capsys.readouterr().err
     assert rc == 0 and "note: //p:t#a::2: skipped in this evidence, now claimed by REQ-1" in err, err
     assert "//p:t#a::1" not in err.split("note:", 1)[-1].split("\n")[0]
+
+
+def test_an_explicit_model_mode_is_read_as_written(tmp_path):
+    # Only a model WITHOUT `attribution:` is read as 0.3 read it (hybrid); one
+    # that says model mode keeps its tag-only cases unowned: no selector for them.
+    model = load(write(tmp_path, "m.yaml", "config: {attribution: model}\n" + MODEL))
+    assert model.config.attribution_set and not load(write(tmp_path, "d.yaml", MODEL)).config.attribution_set
+    stage = migrate.model_stage(model, evidence())
+    assert not stage.refused and stage.additions == {} and stage.whole == {}
+    assert owner_table(stage.model, evidence()) == owner_table(model, evidence())

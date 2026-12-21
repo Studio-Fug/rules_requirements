@@ -743,7 +743,7 @@ every id with a warning, and 0.3 quarantined the case):
 | Hook | Refused form | Fails |
 | ---- | ------------ | ----- |
 | pytest | a marker with several ids, several markers at one scope naming different ids, a marker and `@rr.verifies` on the same function or class naming different ids, sibling base classes naming different ids, or a `pytest.param` mark with several ids | collection: `pytest.UsageError` naming each declaring test, class or module once; pytest exits 4 and runs nothing |
-| unittest | `@rr.verifies("A", "B")` (`TypeError`), `"A, B"` or stacked decorators naming different ids (`ValueError`); sibling base classes naming different ids (`MultipleRequirementsError`) | import, or before the first test runs (`rr.unittest_main()` exits 4) |
+| unittest | `@rr.verifies("A", "B")` (`TypeError`), `"A, B"` or stacked decorators naming different ids (`MultipleRequirementsError`); sibling base classes naming different ids for a test without its own id (`MultipleRequirementsError`) | import, or before the first test runs (`rr.unittest_main()` exits 4) |
 | `JUnitWriter` | a list, tuple or other iterable naming several ids, positionally or as `requirements=` | the `add` / `case` call: `MultipleRequirementsError` |
 | googletest | `RR_VERIFIES("A", "B")` (does not compile), `RR_VERIFIES("A B")` or `"A,B"`, or a second call in one test naming a different id | the test (`ADD_FAILURE`); only the first id is recorded |
 | Rust | `rr::verifies!("A", "B")` (does not compile), `rr::verifies!("A B")` or `"A,B"`, or a second call in one test naming a different id | the test (a panic); only the first id is written |

@@ -286,9 +286,11 @@ def _multi_id_declarations(item: Any) -> Iterator[tuple[Hashable, str, list[str]
 
     # One scope, several classes: sibling bases that no nearer class
     # overrides, naming different ids (each base's own declaration names one).
+    # Only where they decide the case: a nearer declaration (the test's own
+    # marker or @rr.verifies, a param mark) replaces them.
     sources = _inherited_sources(item)
     inherited = dedupe([i for _, ids in sources for i in ids])
-    if cls_node is not None and len(sources) > 1 and len(inherited) > 1:
+    if cls_node is not None and len(sources) > 1 and len(inherited) > 1 and len(trace_of(item)[0]) > 1:
         names = ", ".join(getattr(k, "__qualname__", str(k)) for k, _ in sources)
         yield (
             (cls_node.nodeid, "bases", tuple(inherited)),

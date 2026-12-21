@@ -1690,8 +1690,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="extra arguments for the collection check's pytest, one shell-quoted string (e.g. "
         '"-c pytest.ini --rootdir . -p myplugin", "--ignore=scripts"). Both collections run from --root with no '
         "path argument, so the project's ini (testpaths included) picks what is collected; name paths here to "
-        "collect others. With --strict-markers, pass '-p rules_requirements.hooks.pytest_plugin' if the project "
-        "loads rr's plugin that way",
+        "collect others. Do not load rr's JUnit plugin here: the check registers rr's markers itself, and the "
+        "plugin would refuse the multi-id tags it reads",
     )
     ma.set_defaults(func=cmd_migrate_apply)
     mv = msub.add_parser(

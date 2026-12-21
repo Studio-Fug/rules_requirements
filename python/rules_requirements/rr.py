@@ -14,7 +14,7 @@ import os
 import re
 from typing import Any, Callable, TypeVar
 
-from rules_requirements.hooks.ids import E_MULTIPLE, check_id, multiple_error, split_ids
+from rules_requirements.hooks.ids import E_MULTIPLE, MultipleRequirementsError, check_id, multiple_error, split_ids
 from rules_requirements.hooks.junit_writer import JUnitWriter  # noqa: F401 (re-export)
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -35,7 +35,9 @@ def _one_id(value: Any) -> str:
     named = split_ids(value) if isinstance(value, (str, list, tuple, set, frozenset)) else []
     if len(named) > 1:
         raise multiple_error("rr.verifies", named)
-    return check_id(value, "rr.verifies")
+    # One id however it is spelled (padded, a one-element list), as for the
+    # pytest marker and JUnitWriter; anything else is malformed (RR-E104).
+    return check_id(named[0] if named else value, "rr.verifies")
 
 
 def _reading_old_tree() -> bool:
@@ -84,7 +86,7 @@ def verifies(
         before = split_ids(list(own.get("ids", [])))
         if before and before != named and not legacy:
             name = getattr(obj, "__qualname__", obj)
-            raise ValueError(f"rr.verifies: {name} already verifies {', '.join(before)} [{E_MULTIPLE}]")
+            raise MultipleRequirementsError(f"rr.verifies: {name} already verifies {', '.join(before)} [{E_MULTIPLE}]")
         obj.__rr__ = {  # type: ignore[attr-defined]
             # This object's own declaration only (in a pre-0.4 tree read by
             # the collection check: every id its stacked decorators name).

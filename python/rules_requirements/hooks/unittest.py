@@ -109,7 +109,9 @@ def check_suite(suite: unittest.TestSuite) -> None:
     errors: dict[int, str] = {}
     for test in _tests(suite):
         cls = type(test)
-        if isinstance(test, unittest.TestCase) and id(cls) not in errors:
+        if not isinstance(test, unittest.TestCase) or id(cls) in errors:
+            continue
+        if len(trace_of(test)["ids"]) > 1:  # a method's own id replaces its bases'
             errors[id(cls)] = _inherited_error(cls) or ""
     found = [e for e in errors.values() if e]
     if found:

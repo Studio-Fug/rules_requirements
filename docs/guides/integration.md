@@ -141,9 +141,9 @@ config:
 
 with `verified_by` claims per case (`{target: //web:clocksync_test, cases:
 ["clocksync::*"]}`), single-id tags (or none), and a lock written by `rr sets
-lock --write` and reviewed like a golden file. 0.3 defaults to
-`attribution: hybrid`, so a single-id tag still owns a case no claim covers
-while you get there.
+lock --write` and reviewed like a golden file. `attribution: model` is the
+default since 0.4; while you get there, an explicit `attribution: hybrid`
+lets a single-id tag own a case no claim covers (it warns `hybrid-mode`).
 
 In Bazel, for the hermetic suites:
 

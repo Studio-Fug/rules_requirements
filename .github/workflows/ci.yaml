@@ -31,7 +31,9 @@ jobs:
 
   python:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # actions/setup-python has no 3.9 for the Ubuntu 26.04 that ubuntu-latest
+    # now is: 3.9 runs on 24.04.
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:

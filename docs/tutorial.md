@@ -245,9 +245,10 @@ traceability argument:
   `incomplete` gap is routed to `human-gate`, because the missing member is an
   inspection (the claim's `level`).
 - **Name two requirements in one test.** Put `rr::verifies!("REQ-3",
-  "REQ-4")` back into `requires_a_unit`: the case is quarantined, REQ-3 and
-  REQ-4 read **INVALID**, and `bazel build //:report` fails (`rr report` exits
-  3) with an `ATTRIBUTION ERROR: multi-tag` line naming the case.
+  "REQ-4")` back into `requires_a_unit`: it no longer compiles (a test case
+  verifies at most one requirement). Add a second call,
+  `rr::verifies!("REQ-4")`, after the first instead: it compiles, but the
+  test panics (`RR-E101`) and fails.
 - **Claim one case twice.** Add `tests::requires_*` to REQ-4's claims on
   `//:setpoint_test`: `//:model_test` fails with the `shared-case` error shown
   in step 3, before any test runs.

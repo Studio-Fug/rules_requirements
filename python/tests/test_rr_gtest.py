@@ -43,6 +43,8 @@ int main() {
   RR_VERIFIES(nullptr);
   unit->info = &next;  // a new test starts with no id
   RR_VERIFIES("REQ-3");
+  next.results = testing::TestResult{};  // --gtest_repeat: the same test, its result cleared
+  RR_VERIFIES("REQ-3");
   return 0;
 }
 """
@@ -77,6 +79,7 @@ def test_one_id_is_recorded_and_anything_else_fails_the_test(tmp_path):
         'failure: RR_VERIFIES(""): not a requirement id [RR-E104]',
         'failure: RR_VERIFIES(""): not a requirement id [RR-E104]',
         "requirement=REQ-3",
+        "requirement=REQ-3",  # recorded again in the next repetition
     ]
 
 

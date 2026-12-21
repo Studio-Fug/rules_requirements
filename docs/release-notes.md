@@ -45,13 +45,15 @@ else. The [upgrade guide](#upgrade-guide-0-4) below covers the rest.
     case verifies at most one requirement [RR-E101]")` at collection, one
     line per declaration: pytest exits 4 and runs nothing.
   - `@rr.verifies`: a second positional id is a `TypeError`; one string
-    naming several ids is a `MultipleRequirementsError` (a `ValueError`);
-    stacked on a definition that already verifies a different id, a
-    `ValueError` (`rr.verifies: test_x already verifies PR-4 [RR-E101]`).
-    The same id stacked again is allowed.
-  - unittest (`rr.unittest_main()`, `hooks.unittest.run`): a class whose
-    sibling base classes name different ids is a `MultipleRequirementsError`
-    before any test runs; `main()` prints it and returns 4.
+    naming several ids, or a decorator stacked on a definition that already
+    verifies a different id, is a `MultipleRequirementsError` (a
+    `ValueError`: `rr.verifies: test_x already verifies PR-4 [RR-E101]`).
+    The same id stacked again is allowed, and one id may be padded or a
+    one-element list, as for the pytest marker.
+  - unittest (`rr.unittest_main()`, `hooks.unittest.run`): a test that gets
+    different ids from sibling base classes (no id of its own) is a
+    `MultipleRequirementsError` before any test runs; `main()` prints it and
+    returns 4. pytest refuses the same case at collection.
   - `JUnitWriter`: a list naming several ids raises
     `MultipleRequirementsError` and records nothing. A list naming one id is
     still accepted, with a `DeprecationWarning`.
@@ -63,8 +65,9 @@ else. The [upgrade guide](#upgrade-guide-0-4) below covers the rest.
     records nothing (0.3 recorded a suite-level property that no case
     inherited).
   - Rust: `verifies!` has two arms, `verifies!(id)` and
-    `verifies!(id; level = l)`, so two ids do not compile. A list or a
-    second, different id in one test panics (`rr::verifies!(B): test already
+    `verifies!(id; level = l)`, so two ids do not compile. A list, or a
+    second, different id in one test (where libtest runs it on a thread of
+    its own, as it normally does), panics (`rr::verifies!(B): test already
     verifies A [RR-E101]`), which fails the test. `rr::trace_line` takes one
     id: `trace_line(test, id, level)`.
   - node:test: a case whose raw diagnostics name several ids is written as

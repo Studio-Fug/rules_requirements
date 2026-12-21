@@ -37,17 +37,16 @@
 namespace rules_requirements {
 
 namespace internal {
-// The id the running test declared ("" if none yet). Forgotten when another
-// test starts.
-inline std::string& CurrentId() {
-  static std::string id;
-  static const void* owner = nullptr;
-  const void* now = ::testing::UnitTest::GetInstance()->current_test_info();
-  if (now != owner) {
-    owner = now;
-    id.clear();
+// The id the running test has recorded ("" if none yet), read back from its
+// own result: googletest clears that at the start of every test and of every
+// --gtest_repeat repetition, so no state of ours can outlive the test.
+inline std::string RecordedId(const ::testing::TestInfo& test) {
+  const ::testing::TestResult* result = test.result();
+  for (int i = 0; result != nullptr && i < result->test_property_count(); ++i) {
+    const ::testing::TestProperty& property = result->GetTestProperty(i);
+    if (std::string(property.key()) == "requirement") return property.value();
   }
-  return id;
+  return "";
 }
 
 // The ids of a list separated by commas or whitespace, in order.
@@ -68,7 +67,8 @@ inline std::vector<std::string> Split(const std::string& list) {
 // Declares `id`, the ONE requirement the currently running test verifies.
 inline void Verifies(const char* id) {
   const std::string given = id != nullptr ? id : "";
-  if (::testing::UnitTest::GetInstance()->current_test_info() == nullptr) {
+  const ::testing::TestInfo* test = ::testing::UnitTest::GetInstance()->current_test_info();
+  if (test == nullptr) {
     ADD_FAILURE() << "RR_VERIFIES(" << given << ") outside a running test; a suite, an Environment or main "
                   << "verifies nothing [RR-E103]";
     return;
@@ -85,14 +85,13 @@ inline void Verifies(const char* id) {
                   << "; a test case verifies at most one requirement [RR-E101]";
     return;
   }
-  std::string& current = internal::CurrentId();
+  const std::string current = internal::RecordedId(*test);
   if (current == ids[0]) return;  // the same id again
   if (!current.empty()) {
     ADD_FAILURE() << "RR_VERIFIES(" << ids[0] << "): this test already verifies " << current << " [RR-E101]";
     return;
   }
-  current = ids[0];
-  ::testing::Test::RecordProperty("requirement", current);
+  ::testing::Test::RecordProperty("requirement", ids[0]);
 }
 
 // Records the verification level (rigor) the current test provides.
