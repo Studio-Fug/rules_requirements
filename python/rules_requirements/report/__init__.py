@@ -196,6 +196,9 @@ def case_rows(att: Attribution) -> list[dict[str, Any]]:
             row["quarantine"] = q.code
         if res.file:
             row["file"] = res.file
+        first = res.message.strip().splitlines()[0][:300] if res.message.strip() else ""
+        if first and res.status in ("failed", "error"):
+            row["message"] = first  # (0.3 wrote it in each entity's evidence[] entry)
         for flag in ("synthetic", "flaky", "duplicate"):
             if getattr(res, flag):
                 row[flag] = True
@@ -255,10 +258,6 @@ def to_dict(matrix: Matrix, title: str = "", *, lane: Lane = NO_LANE) -> dict[st
         if ent.kind in (cfg.USER_NEED, cfg.REQUIREMENT, cfg.MITIGATION):
             out["set"] = set_summary(verdict.members)
             out["members"] = [member_dict(mb, lane) for mb in verdict.members]
-        ev = verdict.evidence
-        if ev:
-            # The 0.2 view of the owned members, kept for 0.3.x readers.
-            out["evidence"] = [e.to_dict() for e in ev]
         return out
 
     def refs(ent_id: str) -> dict[str, Any]:
@@ -500,7 +499,9 @@ def render_markdown(matrix: Matrix, title: str = "", *, lane: Lane = NO_LANE) ->
     def evidence(item: dict[str, Any]) -> str:
         line = set_line(verdict_members(item), lane)
         parts = [line] if line else []
-        for e in item.get("evidence", []):
+        verdict = matrix.verdicts.get(item["id"])
+        refs: list[dict[str, Any]] = [ev.to_dict() for ev in verdict.evidence] if verdict is not None else []
+        for e in refs:
             mark = {"passed": "✓", "failed": "✗", "error": "✗", "skipped": "–"}.get(e["status"], "?")
             stale = " (stale)" if e.get("stale") else ""
             parts.append(f"{mark} {e['name']} [{e['level']}]{stale}")

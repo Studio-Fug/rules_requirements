@@ -95,10 +95,10 @@ DEFAULT_RULES = {
     "risk-unacceptable": "warning",
     # Unknown keys usually mean a typo that silently drops a trace.
     "unknown-field": "error",
-    # --- claims: one owner per test case (0.3 defaults) ----------------------
+    # --- claims: one owner per test case -------------------------------------
     # A legacy verified_by item (a bare label, {target} or {target, level}):
-    # it claims the whole target. Error by default from 0.4.
-    "bare-target-reference": "warning",
+    # it claims the whole target. An error by default since 0.4.
+    "bare-target-reference": "error",
     # A `whole: true` claim without a `reason`.
     "whole-target-reference": "warning",
     # `whole: true` on a target that reports per-case results (report time).
@@ -129,12 +129,15 @@ DEFAULT_RULES = {
     "multi-parent-implements": "error",
     # A requirement with refining children also claims cases of its own.
     "parent-with-claims": "warning",
-    # `rr scan`: a verifies annotation naming several ids. Error by default from 0.4.
-    "multi-verifies-annotation": "warning",
+    # `rr scan`: a verifies annotation naming several ids. An error by default since 0.4.
+    "multi-verifies-annotation": "error",
     # A lock entry that no claim of its owner matches (model mode), or the
     # entry of an absent suite:/record: pseudo-target whose case now runs
     # under another target.
     "lock-stale": "error",
+    # `config.attribution: hybrid`: a single-id tag may own a case no claim
+    # covers. Transitional; the default is `model` since 0.4.
+    "hybrid-mode": "warning",
 }
 RULE_SEVERITIES = ("error", "warning", "off")
 
@@ -191,8 +194,9 @@ class Config:
     # --- attribution (one owner per test case) -------------------------------
     # Who owns a case no claim covers: "hybrid" lets a single-id tag own it,
     # "model" leaves it unowned (tags only cross-check claims). Neither mode
-    # can give a case two owners.
-    attribution: str = "hybrid"
+    # can give a case two owners. "model" is the default since 0.4; "hybrid"
+    # raises the `hybrid-mode` warning.
+    attribution: str = "model"
     # The apparent name other modules give this repository: "@<main_repo>//x:y"
     # is read as "//x:y".
     main_repo: str = ""

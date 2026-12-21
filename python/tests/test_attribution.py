@@ -45,7 +45,7 @@ from rules_requirements.config import DEFAULT_RULES, Config, parse_config
 from rules_requirements.hooks import junit_writer, wrap
 from rules_requirements.hooks import unittest as rr_unittest
 from rules_requirements.hooks.checkplan import CheckPlan
-from rules_requirements.hooks.ids import MultipleRequirementsWarning
+from rules_requirements.hooks.ids import MultipleRequirementsError
 from rules_requirements.ingest import Evidence, TestCase
 from rules_requirements.model import Mitigation, Model, Requirement, Risk, UserNeed, VerifiedBy, read_model
 from rules_requirements.trace import (
@@ -65,7 +65,12 @@ REQS = "".join(f"  - {{id: REQ-{i}, title: r{i}, satisfies: [UN-1]}}\n" for i in
 
 
 def model_at(tmp_path, requirements=REQS, config="", extra=""):
-    text = (f"config: {config}\n" if config else "") + "user_needs: [{id: UN-1, title: n}]\n"
+    """A model of ``requirements``. Unless ``config`` (a flow mapping) names
+    the mode, it is hybrid: most paths here are tag-owned on purpose."""
+    if "attribution" not in config:
+        hybrid = 'attribution: hybrid, rules: {hybrid-mode: "off"}' if "rules" not in config else "attribution: hybrid"
+        config = "{" + hybrid + (", " + config.strip()[1:-1] if config else "") + "}"
+    text = f"config: {config}\n" + "user_needs: [{id: UN-1, title: n}]\n"
     text += "requirements:\n" + requirements + extra
     model, _ = read_model(write(tmp_path, "model/requirements.yaml", text))
     assert not model.parse_errors, model.parse_errors
@@ -122,15 +127,16 @@ def junit_at(tmp_path, rel, body):
 # P1-P3: pytest markers (a real pytest session through the plugin)           #
 # --------------------------------------------------------------------------- #
 
-_PYTEST_SOURCES = {
-    # P1: one marker naming two ids
-    "test_p01.py": """
-        import pytest
+# P1: one marker naming two ids (a usage error since 0.4: run on its own)
+_P01_SOURCE = """
+    import pytest
 
-        @pytest.mark.rr("REQ-1", "REQ-2")
-        def test_two_ids():
-            pass
-        """,
+    @pytest.mark.rr("REQ-1", "REQ-2")
+    def test_two_ids():
+        pass
+    """
+
+_PYTEST_SOURCES = {
     # P2: a marker at every scope: the nearest one's id is the case's only id
     "test_p02.py": """
         import pytest
@@ -160,10 +166,8 @@ _PYTEST_SOURCES = {
 }
 
 
-@pytest.fixture(scope="module")
-def pytest_run(tmp_path_factory):
-    root = tmp_path_factory.mktemp("pyrun")
-    for name, text in _PYTEST_SOURCES.items():
+def _pytest_session(root, sources):
+    for name, text in sources.items():
         (root / name).write_text(textwrap.dedent(text))
     (root / "main.py").write_text(
         "from rules_requirements.hooks.pytest_runner import main\nraise SystemExit(main(__file__))\n"
@@ -184,11 +188,27 @@ def pytest_run(tmp_path_factory):
     return proc, ingest.collect([str(xml)])
 
 
-def test_P01_pytest_marker_with_several_ids(tmp_path, pytest_run):
-    proc, ev = pytest_run
-    out = proc.stdout + proc.stderr
-    assert "RR-E101" in out and "marker names REQ-1, REQ-2" in out  # L0: the deprecation, at collection
-    mx = build_matrix(model_at(tmp_path), ev)
+@pytest.fixture(scope="module")
+def pytest_run(tmp_path_factory):
+    return _pytest_session(tmp_path_factory.mktemp("pyrun"), _PYTEST_SOURCES)
+
+
+def test_P01_pytest_marker_with_several_ids(tmp_path):
+    # L0 (0.4): collection fails, so no evidence names both ids.
+    (tmp_path / "run").mkdir()
+    proc, ev = _pytest_session(tmp_path / "run", {"test_p01.py": _P01_SOURCE})
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "rr: test_p01.py::test_two_ids: marker names REQ-1, REQ-2" in proc.stderr and "RR-E101" in proc.stderr
+    assert ev.cases == []
+    # Evidence an older hook wrote that way is still quarantined (L2/L3).
+    xml = junit_at(
+        tmp_path,
+        "bazel-testlogs/py/hooks_test/test.xml",
+        '<testsuite name="pytest"><testcase classname="test_p01" name="test_two_ids"><properties>'
+        '<property name="requirement" value="REQ-1"/><property name="requirement" value="REQ-2"/>'
+        "</properties></testcase></testsuite>",
+    )
+    mx = build_matrix(model_at(tmp_path), ingest.collect([xml]))
     key = "//py:hooks_test#test_p01::test_two_ids"
     assert quarantines(mx.attribution)[key] == (MULTI_TAG, ("REQ-1", "REQ-2"))
     assert key not in owners(mx.attribution)
@@ -232,7 +252,7 @@ def test_P03_raw_record_property_is_dropped_and_fails_the_test(tmp_path, pytest_
 
 
 def test_P04_stacked_rr_verifies_and_class_with_method_decorators(tmp_path):
-    with pytest.warns(MultipleRequirementsWarning, match="RR-E101"):
+    with pytest.raises(ValueError, match=r"test_stacked already verifies REQ-2 \[RR-E101\]"):  # L0, at import
 
         class Stacked(unittest.TestCase):
             @rr.verifies("REQ-1")
@@ -250,29 +270,28 @@ def test_P04_stacked_rr_verifies_and_class_with_method_decorators(tmp_path):
             pass
 
     loader = unittest.TestLoader()
-    suite = unittest.TestSuite([loader.loadTestsFromTestCase(Stacked), loader.loadTestsFromTestCase(Near)])
+    suite = unittest.TestSuite([loader.loadTestsFromTestCase(Near)])
     xml = tmp_path / "bazel-testlogs" / "py" / "ut_test" / "test.xml"
     xml.parent.mkdir(parents=True)
     assert rr_unittest.run(suite, str(xml), "ut", verbosity=0)
     mx = build_matrix(model_at(tmp_path), ingest.collect([str(xml)]))
     att = mx.attribution
-    (stacked,) = [k for k in quarantines(att) if k.endswith("test_stacked")]
-    assert quarantines(att)[stacked] == (MULTI_TAG, ("REQ-1", "REQ-2"))
+    assert quarantines(att) == {}
     assert {k.rsplit("::", 1)[1]: v for k, v in owners(att).items()} == {
         "test_method_wins": "REQ-4",  # nearest wins: the method's id replaces the class's
         "test_class_id": "REQ-3",
     }
-    assert mx.status("REQ-1") == INVALID and mx.status("REQ-2") == INVALID
+    assert mx.status("REQ-1") == UNVERIFIED and mx.status("REQ-2") == UNVERIFIED
     counted_once(mx)
 
 
 def test_P05_junit_writer_lists_checkplan_and_read_only_cases(tmp_path):
     w = junit_writer.JUnitWriter("hitl_e2e", file="")
-    with pytest.warns(MultipleRequirementsWarning):
+    with pytest.raises(MultipleRequirementsError, match="RR-E101"):
         w.add("legacy_phase", ["REQ-1", "REQ-2"])  # 0.2's PHASES: one case naming every PR
     w.add("single", requirement="REQ-3")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        w.cases[1].declared = ("REQ-1", "REQ-3")  # record_incomplete's re-attribution
+        w.cases[0].declared = ("REQ-1", "REQ-3")  # record_incomplete's re-attribution
     with pytest.raises(AttributeError):
         w.cases.append(w.cases[0])  # type: ignore[attr-defined]
     with pytest.raises(ValueError, match="RR-E10"):
@@ -288,13 +307,13 @@ def test_P05_junit_writer_lists_checkplan_and_read_only_cases(tmp_path):
     w.write(str(path))
     mx = build_matrix(model_at(tmp_path), ingest.collect([str(path)]))
     att = mx.attribution
-    assert quarantines(att) == {"//hitl:e2e#hitl_e2e::legacy_phase": (MULTI_TAG, ("REQ-1", "REQ-2"))}
+    assert quarantines(att) == {}
     assert owners(att) == {
         "//hitl:e2e#hitl_e2e::single": "REQ-3",
         "//hitl:e2e#hitl_e2e.s::a": "REQ-4",
         "//hitl:e2e#hitl_e2e.s::b": "REQ-5",
     }
-    assert [mx.status(r) for r in ("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5")] == [INVALID, INVALID] + [VERIFIED] * 3
+    assert [mx.status(r) for r in ("REQ-1", "REQ-2", "REQ-3", "REQ-4", "REQ-5")] == [UNVERIFIED] * 2 + [VERIFIED] * 3
 
 
 def test_P06_rr_verifies_variadic_repeated_and_suite_level(tmp_path):
@@ -515,10 +534,13 @@ def test_P14_third_party_ingestors_filling_requirements(tmp_path):
         suffixes = (".p14",)
 
         def ingest(self, path):
-            with pytest.deprecated_call():
-                both = TestCase("both", "passed", classname="t", target="//t:p14_test")
-                both.requirements = ["REQ-1", "REQ-2"]  # the deprecated alias, as 0.2 ingestors wrote it
-                one = TestCase("one", "passed", classname="t", target="//t:p14_test", requirements=["REQ-3"])
+            both = TestCase("both", "passed", classname="t", target="//t:p14_test")
+            with pytest.raises(AttributeError, match=r"removed in 0\.4"):
+                both.requirements = ["REQ-1", "REQ-2"]  # the 0.3 alias, as 0.2 ingestors wrote it: loud
+            both.declared = ["REQ-1", "REQ-2"]
+            with pytest.raises(TypeError):
+                TestCase("one", "passed", classname="t", target="//t:p14_test", requirements=["REQ-3"])
+            one = TestCase("one", "passed", classname="t", target="//t:p14_test", declared=["REQ-3"])
             return [both, one]
 
     ingest.register(OtherIngestor())
@@ -555,7 +577,7 @@ def test_P15_two_requirements_naming_one_whole_target(tmp_path):
     assert mx.status("REQ-1") == INVALID and mx.status("REQ-2") == INVALID and owners(mx.attribution) == {}
     # The per-key gap lists each claim's origin.
     (gap,) = [g for g in mx.gaps if g.kind == ATTRIBUTION_CONFLICT and g.entity.endswith("offset")]
-    assert "is claimed by REQ-1 (" in gap.message and "requirements.yaml:3) and REQ-2 (" in gap.message
+    assert "is claimed by REQ-1 (" in gap.message and "requirements.yaml:4) and REQ-2 (" in gap.message
     assert gap.message.endswith("it verifies neither until it has one owner")
 
 
@@ -1089,8 +1111,7 @@ def test_P28_configuration_cannot_switch_the_rule_off(tmp_path):
 
 
 def test_P29_python_api_cannot_store_an_owner(tmp_path):
-    with pytest.deprecated_call():
-        case = TestCase("t", "passed", classname="c", target="//a:t", requirements=("REQ-1", "REQ-2"))
+    case = TestCase("t", "passed", classname="c", target="//a:t", declared=("REQ-1", "REQ-2"))
     assert case.declared == ("REQ-1", "REQ-2") and not hasattr(case, "owner")
     hand_built = Evidence(cases=[case])  # not even through Evidence.add
     mx = build_matrix(model_at(tmp_path), hand_built)
@@ -1168,8 +1189,7 @@ def test_P30_no_code_path_in_trace_reads_tags(tmp_path, monkeypatch):
     # trace.py reads nothing but the attribution: no tag, no raw target status.
     for name in ("declared", "requirements", "for_id", "target_status", "suite_declared", "TestCase"):
         assert _trace_reads(name) == [], name
-    with pytest.deprecated_call(match="members_of"):
-        evidence(tc("t", declared=("REQ-1",))).for_id("REQ-1")
+    assert not hasattr(Evidence, "for_id")  # removed in 0.4: members_of is the entity's set
     # build_matrix checks the invariant of the attribution it is handed.
     model = model_at(tmp_path)
     real = rr_attribution.attribute(model, evidence(tc("t", declared=("REQ-1",))))

@@ -181,7 +181,7 @@ def test_nonzero_exit_with_all_pass_report_is_an_error(tmp_path, monkeypatch):
     (exit_case,) = [c for c in ev.cases if c.name == "exit-status"]
     # P9: the exit taint declares no requirement (not the union of the ids the
     # report traced); it is target-scope and taints the target's cases.
-    assert "exited with 23" in exit_case.message and exit_case.requirements == ()
+    assert "exited with 23" in exit_case.message and exit_case.declared == ()
     assert exit_case.properties.get("rr.scope") == "target"
 
 

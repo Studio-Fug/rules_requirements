@@ -20,23 +20,24 @@ properties, and ``rr.file`` (the test's source file) — to ``$XML_OUTPUT_FILE``
 (Bazel) or ``--junit-xml PATH``. The nearest declaration wins: a method's
 decorator replaces its class's. A class or module fixture error
 (``setUpClass``) and a failing subtest carry the same single id as their
-test. The same decorators are honoured when pytest collects the ``TestCase``.
+test. A test class that gets different ids from sibling base classes names
+two ids for one case: :func:`run` refuses the suite (RR-E101) before running
+any test, and :func:`main` exits 4. The same decorators are honoured when
+pytest collects the ``TestCase``.
 """
 
 from __future__ import annotations
 
 import argparse
-import inspect
 import os
 import re
 import sys
 import time
 import traceback
 import unittest
-import warnings
-from typing import Any
+from typing import Any, Iterator
 
-from rules_requirements.hooks.ids import MultipleRequirementsWarning, inherited_ids, multiple_warning, split_ids
+from rules_requirements.hooks.ids import MultipleRequirementsError, inherited_ids, multiple_message, split_ids
 from rules_requirements.hooks.junit_writer import JUnitWriter, source_file
 
 
@@ -44,11 +45,10 @@ def trace_of(test: unittest.TestCase) -> Any:
     """``{"ids", "level", "artifact"}`` declared for ``test``: nearest wins.
 
     The method's ``@rr.verifies`` replaces its class's (and a subclass's
-    replaces its base class's): ``ids`` is one id, or none; several only for
-    a deprecated multi-id declaration, recorded in full so attribution
-    quarantines the case. Base classes that no nearer class overrides are one
-    scope (:func:`class_ids`): two naming different ids are a multi-id
-    declaration too, not resolved by MRO order. The nearest declaration
+    replaces its base class's): ``ids`` is one id, or none; several only when
+    base classes that no nearer class overrides (one scope,
+    :func:`class_ids`) name different ids, which :func:`run` refuses
+    (RR-E101) rather than resolve by MRO order. The nearest declaration
     naming a level wins, and artifact keys resolve nearest-first.
     """
     method = getattr(test, getattr(test, "_testMethodName", ""), None)
@@ -80,32 +80,40 @@ def class_ids(cls: Any) -> list[str]:
 
     Its own declaration replaces its bases'; with none, every base that no
     nearer class overrides counts, so sibling bases naming different ids
-    give several ids (quarantined downstream), never the first in the MRO.
+    give several ids (an RR-E101 error in :func:`run`), never the first in the MRO.
     """
     return list(dict.fromkeys(i for _, ids in inherited_ids(cls, _own_ids) for i in ids))
 
 
-def _warn_inherited(cls: Any) -> None:
-    """Warn (RR-E101) if ``cls`` gets different ids from several sibling bases.
-
-    The case records every id (and is quarantined) either way. The warning is
-    attributed to the class definition; escalated to an error, it is printed
-    to stderr instead of aborting the run.
-    """
+def _inherited_error(cls: Any) -> str | None:
+    """The RR-E101 message if ``cls`` gets different ids from several sibling bases."""
     sources = inherited_ids(cls, _own_ids)
     ids = list(dict.fromkeys(i for _, own in sources for i in own))
     if len(sources) < 2 or len(ids) < 2:
-        return
+        return None
     names = ", ".join(getattr(k, "__qualname__", str(k)) for k, _ in sources)
-    warning = multiple_warning(f"{cls.__qualname__}: inherited from {names}", ids)
-    try:
-        filename, lineno = inspect.getsourcefile(cls) or "", inspect.getsourcelines(cls)[1]
-    except (OSError, TypeError):
-        filename, lineno = getattr(sys.modules.get(cls.__module__), "__file__", "") or cls.__module__, 1
-    try:
-        warnings.warn_explicit(warning, MultipleRequirementsWarning, filename, lineno, module=cls.__module__)
-    except Warning as escalated:
-        print(f"{escalated}", file=sys.stderr)
+    return multiple_message(f"{cls.__module__}.{cls.__qualname__}: inherited from {names}", ids)
+
+
+def _tests(suite: Any) -> Iterator[Any]:
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from _tests(test)
+        else:
+            yield test
+
+
+def check_suite(suite: unittest.TestSuite) -> None:
+    """Raise :class:`~rules_requirements.hooks.ids.MultipleRequirementsError`
+    (RR-E101) if any test class in ``suite`` names two ids for one case."""
+    errors: dict[int, str] = {}
+    for test in _tests(suite):
+        cls = type(test)
+        if isinstance(test, unittest.TestCase) and id(cls) not in errors:
+            errors[id(cls)] = _inherited_error(cls) or ""
+    found = [e for e in errors.values() if e]
+    if found:
+        raise MultipleRequirementsError("\n".join(found))
 
 
 def _test_file(obj: Any) -> str:
@@ -166,14 +174,10 @@ class JUnitResult(unittest.TextTestResult):
         self._start: float | None = None
         self._failed_subtests: list[tuple[str, str]] = []  # (status, label) of the running test's
         self._own_outcome = False  # whether the running test recorded a result under its own key
-        self._warned: set[int] = set()  # id() of the classes already checked by _warn_inherited
 
     def startTest(self, test: unittest.TestCase) -> None:  # noqa: N802
         self._start = time.monotonic()
         self._failed_subtests, self._own_outcome = [], False
-        if isinstance(test, unittest.TestCase) and id(type(test)) not in self._warned:
-            self._warned.add(id(type(test)))
-            _warn_inherited(type(test))
         super().startTest(test)
 
     def stopTest(self, test: unittest.TestCase) -> None:  # noqa: N802
@@ -245,7 +249,12 @@ class JUnitResult(unittest.TextTestResult):
 
 
 def run(suite: unittest.TestSuite, junit_xml: str = "", suite_name: str = "unittest", verbosity: int = 2) -> bool:
-    """Run ``suite``; write JUnit to ``junit_xml`` (or ``$XML_OUTPUT_FILE``)."""
+    """Run ``suite``; write JUnit to ``junit_xml`` (or ``$XML_OUTPUT_FILE``).
+
+    Raises :class:`~rules_requirements.hooks.ids.MultipleRequirementsError`
+    (RR-E101), running nothing, if a test class names two ids for one case.
+    """
+    check_suite(suite)
     writer = JUnitWriter(suite_name, default_level="", file="")
     runner = unittest.TextTestRunner(
         stream=sys.stderr,
@@ -275,5 +284,9 @@ def main(module: str | None = "__main__", argv: list[str] | None = None) -> int:
         mod = sys.modules[module or "__main__"]
         suite = loader.loadTestsFromNames(rest, mod) if rest else loader.loadTestsFromModule(mod)
         name = os.path.splitext(os.path.basename(getattr(mod, "__file__", "") or "unittest"))[0]
-    ok = run(suite, args.junit_xml, name, 1 if args.quiet else 2)
+    try:
+        ok = run(suite, args.junit_xml, name, 1 if args.quiet else 2)
+    except MultipleRequirementsError as exc:
+        print(exc, file=sys.stderr)
+        return 4
     return 0 if ok else 1

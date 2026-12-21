@@ -939,7 +939,8 @@ def model_stage(
     """Explicit selectors for every current owner (``rr migrate apply --stage model``).
 
     The owners are decided by :func:`rules_requirements.attribution.attribute`
-    over ``evidence``; nothing here assigns one. Every case owned through a
+    over ``evidence`` in hybrid mode (whatever ``config.attribution`` says);
+    nothing here assigns one. Every case owned through a
     tag gets a selector of its owner (a literal per case, or with
     ``compress`` a ``*`` glob where that is exact), then
     :func:`check_model_stage` proves the owner table unchanged under
@@ -950,12 +951,18 @@ def model_stage(
     of its claims selects it already), and a refusal unless exactly that
     entity's claims select it (none for ``none``). Nothing is lost silently.
     """
+    from dataclasses import replace
+
     from rules_requirements import case_selectors as cs
     from rules_requirements import edit
     from rules_requirements.attribution import attribute
 
     stage = ModelStage()
-    before = attribute(model, evidence)
+    # The owners being made explicit are the hybrid ones (tags own unclaimed
+    # cases), whatever the model's mode: model is the default since 0.4, so a
+    # 0.3 model that relied on the hybrid default reads as model mode now.
+    hybrid = replace(model, config=replace(model.config, attribution="hybrid"))
+    before = attribute(hybrid, evidence)
     stage.owners = len(before.owner)
     for q in before.quarantined:
         stage.refused.append(f"{q.code}: {q.detail}")
@@ -1038,7 +1045,7 @@ def model_stage(
             return stage
         new_model = new_model.with_entity(built)
     stage.model = new_model
-    stage.refused.extend(check_model_stage(model, new_model, evidence))
+    stage.refused.extend(check_model_stage(hybrid, new_model, evidence))
     after_claims = new_model.claims()
     for key, decision in sorted(unseen.items(), key=lambda kv: _key_order(kv[0])):
         who = sorted({c.entity for c in after_claims if c.target == key.target and c.matches(key.path)},

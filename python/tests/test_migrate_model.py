@@ -13,7 +13,8 @@ from rules_requirements.model import read_model
 from rules_requirements.validate import validate
 
 MODEL = """\
-# The model before --stage model (attribution: hybrid by default).
+# The model before --stage model: a 0.3 model relying on the hybrid default
+# (since 0.4 it reads as model mode, but the stage still reads it as hybrid).
 user_needs: [{id: UN-1, title: n}]
 requirements:
   - id: REQ-1
@@ -61,6 +62,13 @@ def owner_table(model, ev):
     return dict(attribute(model, ev).owner)
 
 
+def as_hybrid(model):
+    """``model`` read as 0.3 read it by default."""
+    from dataclasses import replace
+
+    return replace(model, config=replace(model.config, attribution="hybrid"))
+
+
 def test_model_stage_writes_a_selector_for_every_tag_owner(tmp_path):
     model = load(write(tmp_path, "m.yaml", MODEL))
     ev = evidence()
@@ -71,7 +79,7 @@ def test_model_stage_writes_a_selector_for_every_tag_owner(tmp_path):
     # REQ-2's existing item gains the case; REQ-3 claims its synthetic-only target whole.
     assert stage.data["REQ-2"]["verified_by"] == [{"target": "//p:t", "cases": ["m::b1", "m::b2"]}]
     assert stage.data["REQ-3"]["verified_by"] == [{"target": "//q:syn", "whole": True, "reason": migrate.WHOLE_REASON}]
-    assert owner_table(stage.model, ev) == owner_table(model, ev)
+    assert owner_table(stage.model, ev) == owner_table(as_hybrid(model), ev)
 
 
 def test_compress_globs_only_where_exact(tmp_path):
@@ -108,7 +116,7 @@ def test_stage_model_cli_rewrites_the_model_and_keeps_the_owner_table(capsys, tm
     from rules_requirements import ingest
 
     ev = ingest.collect(["bazel-testlogs"])
-    owners = owner_table(before, ev)
+    owners = owner_table(as_hybrid(before), ev)
     rc = cli.main(["migrate", "apply", "plan.rrplan", "--stage", "model", "--dry-run"])
     out, err = capsys.readouterr()
     assert rc == 0 and "+    verified_by: [{target: //p:t, cases: [a::1, a::2]}]" in out

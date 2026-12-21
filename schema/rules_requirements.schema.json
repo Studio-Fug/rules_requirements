@@ -134,8 +134,8 @@
                 },
                 "bare-target-reference": {
                   "$ref": "#/$defs/ruleSeverity",
-                  "default": "warning",
-                  "description": "A legacy verified_by item (a bare label, {target} or {target, level}): it claims the whole target. Error by default from 0.4."
+                  "default": "error",
+                  "description": "A legacy verified_by item (a bare label, {target} or {target, level}): it claims the whole target. An error by default since 0.4."
                 },
                 "whole-target-reference": {
                   "$ref": "#/$defs/ruleSeverity",
@@ -204,13 +204,18 @@
                 },
                 "multi-verifies-annotation": {
                   "$ref": "#/$defs/ruleSeverity",
-                  "default": "warning",
-                  "description": "`rr scan`: a verifies annotation naming several ids. Error by default from 0.4."
+                  "default": "error",
+                  "description": "`rr scan`: a verifies annotation naming several ids. An error by default since 0.4."
                 },
                 "lock-stale": {
                   "$ref": "#/$defs/ruleSeverity",
                   "default": "error",
                   "description": "A lock entry that no claim of its owner matches (model mode), or the entry of an absent suite:/record: pseudo-target whose case now runs under another target."
+                },
+                "hybrid-mode": {
+                  "$ref": "#/$defs/ruleSeverity",
+                  "default": "warning",
+                  "description": "`config.attribution: hybrid`: a single-id tag may own a case no claim covers. Transitional; the default is `model` since 0.4."
                 }
               },
               "additionalProperties": false,
@@ -242,7 +247,8 @@
                 "hybrid",
                 "model"
               ],
-              "description": "hybrid: a single-id tag may own a case no claim covers; model: only claims own cases."
+              "default": "model",
+              "description": "model (the default since 0.4): only claims own cases; hybrid (rule hybrid-mode warns): a single-id tag may also own a case no claim covers."
             },
             "main_repo": {
               "type": "string",

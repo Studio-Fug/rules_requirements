@@ -118,14 +118,15 @@ def test_attribution_keys():
 def test_attribution_defaults():
     c = Config()
     assert (c.attribution, c.main_repo, c.sets_lock, c.flaky, c.set_consistency, c.variants) == (
-        "hybrid",
+        "model",  # 0.4: model is the default
         "",
         "",
         "under-verify",
         "warn",
         (),
     )
-    assert c.rule("bare-target-reference") == "warning" and c.rule("glob-selector") == "off"
+    assert c.rule("bare-target-reference") == "error" and c.rule("glob-selector") == "off"
+    assert c.rule("multi-verifies-annotation") == "error" and c.rule("hybrid-mode") == "warning"
     assert c.rule("lock-stale") == "error"
     for hard in cfg.HARD_ERRORS:
         assert hard not in cfg.DEFAULT_RULES and c.rule(hard) == "error"

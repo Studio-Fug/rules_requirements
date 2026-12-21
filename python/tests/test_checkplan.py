@@ -64,7 +64,7 @@ def full_run(plan, fail_in=None, exc=None):
 
 
 def cases_of(report):
-    return {(c.classname, c.name): (c.status, list(c.requirements), c.message) for c in report.cases}
+    return {(c.classname, c.name): (c.status, list(c.declared), c.message) for c in report.cases}
 
 
 def test_full_pass_records_one_single_owner_case_per_check():
@@ -252,6 +252,7 @@ def test_reexported_from_junit_writer():
 
 
 VERDICT_MODEL = """
+config: {attribution: hybrid, rules: {hybrid-mode: "off"}}  # CheckPlan's tags own the checks
 requirements:
   - {id: REQ-13, title: Provision and connect, method: hitl}
   - {id: REQ-23, title: On-hardware evidence, method: hitl}

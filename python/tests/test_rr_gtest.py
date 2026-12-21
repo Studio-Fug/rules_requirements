@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """rr_gtest.h's RR_VERIFIES, compiled against a stand-in for googletest's API
 (data/fake_gtest): one id is recorded as the singular ``requirement``
-property; several ids on one test are all recorded, with RR-E101 on stderr."""
+property; anything else fails the test (ADD_FAILURE) and records nothing."""
 
 import os
 import shutil
@@ -21,28 +21,34 @@ _PROGRAM = r"""
 #include "rr_gtest.h"
 
 int main() {
-  testing::TestInfo two{"Interlock", "CutsHeaterAtLimit"}, again{"Interlock", "SameIdTwice"},
-      calls{"Interlock", "TwoCalls"}, spaced{"Interlock", "Spaced"}, padded{"Interlock", "Padded"};
+  testing::TestInfo again{"Interlock", "SameIdTwice"}, calls{"Interlock", "TwoCalls"},
+      listed{"Interlock", "Listed"}, spaced{"Interlock", "Spaced"}, padded{"Interlock", "Padded"},
+      empty{"Interlock", "Empty"}, next{"Interlock", "NextTest"};
   testing::UnitTest* unit = testing::UnitTest::GetInstance();
-  unit->info = &two;
-  RR_VERIFIES("REQ-4", "REQ-5");
+  RR_VERIFIES("REQ-0");  // no running test (main, an Environment, SetUpTestSuite)
   unit->info = &again;
   RR_VERIFIES("REQ-1");
   RR_VERIFIES("REQ-1");
   unit->info = &calls;
   RR_VERIFIES("REQ-2");
   RR_VERIFIES("REQ-3");
-  RR_VERIFIES("REQ-6");
+  unit->info = &listed;
+  RR_VERIFIES("REQ-4,REQ-5");
   unit->info = &spaced;  // a whitespace-separated string names two ids, as for the Python hooks
   RR_VERIFIES("REQ-7 REQ-8");
   unit->info = &padded;  // padding around ONE id is not a second id
   RR_VERIFIES(" REQ-9\t");
+  unit->info = &empty;
+  RR_VERIFIES("");
+  RR_VERIFIES(nullptr);
+  unit->info = &next;  // a new test starts with no id
+  RR_VERIFIES("REQ-3");
   return 0;
 }
 """
 
 
-def test_several_ids_on_one_test_warn_once_and_are_all_recorded(tmp_path):
+def test_one_id_is_recorded_and_anything_else_fails_the_test(tmp_path):
     cxx = os.environ.get("CXX") or shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
     if not cxx or not os.path.exists(os.path.join(_INCLUDE, "rr_gtest.h")):
         pytest.skip("no C++ compiler (or cc/rr_gtest.h) available")
@@ -57,22 +63,33 @@ def test_several_ids_on_one_test_warn_once_and_are_all_recorded(tmp_path):
     assert build.returncode == 0, build.stderr
     run = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True)
     assert run.returncode == 0
-    # 0.3 records the singular "requirement" property (ingest reads both
-    # names), each distinct id once; several ids stay a comma list, which
-    # attribution quarantines.
     assert run.stdout.splitlines() == [
-        "requirement=REQ-4,REQ-5",
-        "requirement=REQ-1",
+        "failure: RR_VERIFIES(REQ-0) outside a running test; a suite, an Environment or main verifies nothing "
+        "[RR-E103]",
         "requirement=REQ-1",
         "requirement=REQ-2",
-        "requirement=REQ-2,REQ-3",
-        "requirement=REQ-2,REQ-3,REQ-6",
-        "requirement=REQ-7,REQ-8",
+        "failure: RR_VERIFIES(REQ-3): this test already verifies REQ-2 [RR-E101]",
+        'failure: RR_VERIFIES("REQ-4,REQ-5"): names REQ-4, REQ-5; a test case verifies at most one requirement '
+        "[RR-E101]",
+        'failure: RR_VERIFIES("REQ-7 REQ-8"): names REQ-7, REQ-8; a test case verifies at most one requirement '
+        "[RR-E101]",
         "requirement=REQ-9",
+        'failure: RR_VERIFIES(""): not a requirement id [RR-E104]',
+        'failure: RR_VERIFIES(""): not a requirement id [RR-E104]',
+        "requirement=REQ-3",
     ]
-    warnings = run.stderr.splitlines()
-    assert len(warnings) == 3, run.stderr  # once per test, when it gains a second id
-    assert warnings[0].startswith("rr_gtest: warning: Interlock.CutsHeaterAtLimit names REQ-4, REQ-5;")
-    assert warnings[1].startswith("rr_gtest: warning: Interlock.TwoCalls names REQ-2, REQ-3;")
-    assert warnings[2].startswith("rr_gtest: warning: Interlock.Spaced names REQ-7, REQ-8;")
-    assert all("[RR-E101]" in w for w in warnings)
+
+
+def test_two_ids_do_not_compile(tmp_path):
+    cxx = os.environ.get("CXX") or shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+    if not cxx:
+        pytest.skip("no C++ compiler available")
+    src = tmp_path / "t.cc"
+    src.write_text('#include "rr_gtest.h"\nint main() { RR_VERIFIES("REQ-1", "REQ-2"); }\n', encoding="utf-8")
+    build = subprocess.run(
+        [cxx, "-std=c++14", "-I", _INCLUDE, "-I", _FAKE, str(src), "-o", str(tmp_path / "t")],
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode != 0
+    assert "RR_VERIFIES" in build.stderr

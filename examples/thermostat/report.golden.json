@@ -446,14 +446,6 @@
           "level": "simulation"
         }
       ],
-      "evidence": [
-        {
-          "name": "tests.test_controller::test_heats_below_band",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        }
-      ],
       "demanded_level": "simulation",
       "provided_level": "simulation",
       "satisfies": [
@@ -516,14 +508,6 @@
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "tests.test_controller::test_stops_above_band_and_holds_inside_it",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
         }
       ],
       "demanded_level": "simulation",
@@ -597,20 +581,6 @@
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "tests::parses_celsius_and_fahrenheit",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:setpoint_test"
-        },
-        {
-          "name": "tests::requires_a_unit",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:setpoint_test"
         }
       ],
       "demanded_level": "simulation",
@@ -732,44 +702,6 @@
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "tests.test_controller::test_accepts_range_limits",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests.test_controller::test_rejects_setpoints_outside_range[30.1]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests.test_controller::test_rejects_setpoints_outside_range[4.9]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests.test_controller::test_rejects_setpoints_outside_range[80.0]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests::checks_the_range_after_converting",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:setpoint_test"
-        },
-        {
-          "name": "tests::rejects_out_of_range",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:setpoint_test"
         }
       ],
       "demanded_level": "simulation",
@@ -895,26 +827,6 @@
           "level": "sil"
         }
       ],
-      "evidence": [
-        {
-          "name": "Interlock::NanReadingTrips",
-          "status": "passed",
-          "level": "sil",
-          "target": "//:interlock_test"
-        },
-        {
-          "name": "Interlock::StaysTrippedUntilBelowReset",
-          "status": "passed",
-          "level": "sil",
-          "target": "//:interlock_test"
-        },
-        {
-          "name": "Interlock::TripsAtLimit",
-          "status": "passed",
-          "level": "sil",
-          "target": "//:interlock_test"
-        }
-      ],
       "demanded_level": "sil",
       "provided_level": "sil",
       "satisfies": [],
@@ -1016,26 +928,6 @@
           "level": "simulation"
         }
       ],
-      "evidence": [
-        {
-          "name": "tests.test_controller::test_invalid_reading_turns_heater_off[-41.0]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests.test_controller::test_invalid_reading_turns_heater_off[85.1]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        },
-        {
-          "name": "tests.test_controller::test_invalid_reading_turns_heater_off[nan]",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:controller_test"
-        }
-      ],
       "demanded_level": "simulation",
       "provided_level": "simulation",
       "satisfies": [],
@@ -1106,20 +998,6 @@
           "state": "passed",
           "owned": true,
           "level": "inspection"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "display_test.DisplayTest::test_setpoint_shows_unit",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//:display_test"
-        },
-        {
-          "name": "inspection.TM-2::panel-shows-setpoint-unit",
-          "status": "passed",
-          "level": "inspection",
-          "target": "record:panel_inspection"
         }
       ],
       "demanded_level": "inspection",

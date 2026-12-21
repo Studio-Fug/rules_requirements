@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Just enough of googletest's API for test_rr_gtest.py to compile rr_gtest.h
-// without googletest: RecordProperty prints what it records.
+// without googletest: RecordProperty prints what it records, and ADD_FAILURE
+// prints "failure: <message>".
 #ifndef FAKE_GTEST_H_
 #define FAKE_GTEST_H_
 
 #include <cstdio>
+#include <sstream>
 #include <string>
 
 namespace testing {
@@ -37,6 +39,24 @@ class Test {
   }
 };
 
+namespace internal {
+// ADD_FAILURE() << ...: printed when the full expression ends.
+class FakeFailure {
+ public:
+  template <typename T>
+  FakeFailure& operator<<(const T& value) {
+    message_ << value;
+    return *this;
+  }
+  ~FakeFailure() { std::printf("failure: %s\n", message_.str().c_str()); }
+
+ private:
+  std::ostringstream message_;
+};
+}  // namespace internal
+
 }  // namespace testing
+
+#define ADD_FAILURE() ::testing::internal::FakeFailure()
 
 #endif  // FAKE_GTEST_H_

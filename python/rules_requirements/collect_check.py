@@ -253,6 +253,11 @@ def _collect(tree: str, python: str, pytest_args: list[str], dump_path: str, rr_
         "-q",
         "-p",
         "no:cacheprovider",
+        # The JUnit hook refuses a multi-id marker at collection (0.4): the
+        # very tree this check reads before the rewrite. The dump plugin
+        # registers the markers and reads the ids the same way instead.
+        "-p",
+        "no:rules_requirements.hooks.pytest_plugin",
         "-p",
         "rules_requirements.hooks.collect_dump",
         *pytest_args,

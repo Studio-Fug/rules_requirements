@@ -118,7 +118,11 @@ def test_applying_twice_changes_nothing(tmp_path, monkeypatch):
 
 
 def test_end_to_end_evidence_after_the_codemod(tmp_path, monkeypatch):
-    """Run the fixture's tests before and after: tags no longer double-count."""
+    """The fixture's evidence before, its tests after: tags no longer double-count.
+
+    Since 0.4 the tree before the codemod no longer collects (a multi-id
+    marker is a usage error), so "before" is the evidence it shipped with; so
+    is test_modes, which the codemod refuses and which still names two ids."""
     root = fixture_repo(tmp_path, monkeypatch)
     (root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     model, _ = read_model("requirements")
@@ -126,7 +130,7 @@ def test_end_to_end_evidence_after_the_codemod(tmp_path, monkeypatch):
 
     def run_tests():
         xml = root / "evidence" / "testlogs" / "app" / "tests" / "unit_test" / "test.xml"
-        files = [f"app/tests/{n}" for n in (*CHANGED, "test_modes.py")]
+        files = [f"app/tests/{n}" for n in CHANGED]
         proc = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-p", "rules_requirements.hooks.pytest_plugin", "-p", "no:randomly"]
             + ["-p", "no:cacheprovider", "-o", "junit_family=xunit2", f"--junitxml={xml}", *files],
@@ -144,19 +148,15 @@ def test_end_to_end_evidence_after_the_codemod(tmp_path, monkeypatch):
             attempt.unlink()
         return migrate.census(model, ingest.collect(["evidence"]))
 
-    before = {str(u.row.key) for u in run_tests().contested}
+    before = {str(u.row.key) for u in migrate.census(model, ingest.collect(["evidence"])).contested}
     for f in tag_codemod.apply_tags(decided, str(root)).changed:
         (root / f.path).write_text(f.new_text, encoding="utf-8")
     after = run_tests()
     tag_contested = sorted(str(u.row.key) for u in after.contested if len(u.tags) > 1)
-    # 16 in 0.2; from 0.3 the method's @rr.verifies replaces its class's (nearest wins),
-    # so test_legacy's test_rejects_old_garbage declares REQ-2 alone and is not contested.
-    assert len(before) == 15
-    assert tag_contested == [
-        "//app/tests:unit_test#app.tests.test_modes::test_modes[fast]",
-        "//app/tests:unit_test#app.tests.test_modes::test_modes[slow]",
-        "//cc:codec_test#Codec::RoundTrip",
-    ]
+    # The shipped evidence was written before 0.3 (where a method's
+    # @rr.verifies came to replace its class's), so test_rejects_old_garbage is one of them.
+    assert len(before) == 16
+    assert tag_contested == ["//cc:codec_test#Codec::RoundTrip"]  # not Python: the codemod leaves it
     owner = {str(u.row.key): u.tags for u in after.units}
     assert owner["//app/tests:unit_test#app.tests.test_config::test_rejects_garbage[{]"] == ("REQ-2",)
     assert owner["//app/tests:unit_test#app.tests.test_obsolete::test_helper_shape"] == ()

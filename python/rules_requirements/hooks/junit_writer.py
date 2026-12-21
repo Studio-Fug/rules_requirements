@@ -14,10 +14,11 @@ test-framework suites::
 
 Each case names at most one requirement: a test case verifies at most one
 requirement. The id is a declared tag; which requirement the case verifies is
-decided by attribution. The pre-0.2 list form
-(``report.case("x", ["REQ-13", "REQ-21"])``) still records every id, with a
-:class:`~rules_requirements.hooks.ids.MultipleRequirementsWarning`, so
-attribution quarantines the case and it counts for none of them.
+decided by attribution. A list naming several ids
+(``report.case("x", ["REQ-13", "REQ-21"])``) is a
+:class:`~rules_requirements.hooks.ids.MultipleRequirementsError` (a
+``ValueError``, RR-E101); the pre-0.2 list form naming one id or none is
+still accepted, with a ``DeprecationWarning``.
 
 Recorded cases are final: :attr:`JUnitWriter.cases` is a read-only tuple of
 frozen cases, so a harness cannot re-attribute a case after recording it.
@@ -45,14 +46,14 @@ from types import MappingProxyType
 from typing import Any, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 from xml.etree import ElementTree as ET
 
-from rules_requirements.hooks.ids import check_id, split_ids, warn_multiple
+from rules_requirements.hooks.ids import check_id, multiple_error, split_ids
 
 _STATUSES = ("passed", "failed", "error", "skipped")
 
 #: Property naming the source file of the test code that produced a case.
 FILE_PROPERTY = "rr.file"
 
-# What ``requirement=`` accepts: one id, or (deprecated) a list of them.
+# What ``requirement=`` accepts: one id, or (deprecated) a list naming one.
 Requirement = Union[str, Iterable[str], None]
 
 
@@ -60,8 +61,8 @@ Requirement = Union[str, Iterable[str], None]
 class _Case:
     """One recorded case. Frozen: once recorded, nothing re-attributes it.
 
-    ``declared`` holds the ids the case declares: one, or none; several only
-    for a deprecated multi-id case, which attribution quarantines.
+    ``declared`` holds the ids the case declares: one, or none. (Only
+    ``_append``, which transcribes other evidence as it is, can record more.)
     """
 
     name: str
@@ -88,13 +89,8 @@ class _Case:
 
     @property
     def requirement(self) -> str | None:
-        """The id this case declares (the first, for a deprecated multi-id case)."""
+        """The id this case declares, or ``None``."""
         return self.declared[0] if self.declared else None
-
-    @property
-    def requirements(self) -> Tuple[str, ...]:
-        """Read-only alias of :attr:`declared` (0.2's mutable list)."""
-        return self.declared
 
 
 # Characters XML 1.0 cannot represent (ANSI escapes in serial logs, NULs from
@@ -149,16 +145,16 @@ def source_file(path: str) -> str:
 
 
 def _resolve_ids(requirement: Any, requirements: Any, subject: str, stacklevel: int) -> list[str]:
-    """The ids to record for one case, from ``requirement=`` or the legacy list.
+    """The id to record for one case, from ``requirement=`` or the legacy list.
 
     One id string is checked (RR-E104), and an empty or blank one is no id.
     Any other iterable (a list, tuple, set, generator...), as ``requirement``
-    or in the ``requirements=`` keyword, is the deprecated form: recorded
-    verbatim, with a :class:`~rules_requirements.hooks.ids.MultipleRequirementsWarning`
-    when it names several ids (attribution then quarantines the case), and a
-    plain :class:`DeprecationWarning` when it names one or none.
-    ``stacklevel`` is that of the warning as seen from the caller of
-    ``_resolve_ids`` (2: the caller's caller).
+    or in the ``requirements=`` keyword, is the deprecated form: naming
+    several ids it is a
+    :class:`~rules_requirements.hooks.ids.MultipleRequirementsError`
+    (RR-E101); naming one or none it is accepted with a
+    :class:`DeprecationWarning`. ``stacklevel`` is that of the warning as
+    seen from the caller of ``_resolve_ids`` (2: the caller's caller).
     """
     if requirement is not None and requirements is not None:
         raise TypeError(f"{subject}: pass requirement= or the deprecated requirements=, not both")
@@ -171,20 +167,17 @@ def _resolve_ids(requirement: Any, requirements: Any, subject: str, stacklevel: 
         return [check_id(value, f"{subject}: requirement")]
     if isinstance(value, bytes) or not isinstance(value, _Iterable):
         raise TypeError(f"{subject}: requirement must be one id string, got {type(value).__name__}")
-    values = list(value)
-    ids = split_ids(values)
+    ids = split_ids(list(value))
     if len(ids) > 1:
-        warn_multiple(subject, ids, stacklevel=stacklevel + 1)
-    else:
-        warnings.warn(
-            f"rr: {subject}: a list of requirement ids is deprecated; pass the ONE id as a string "
-            f"(requirement={ids[0]!r})"
-            if ids
-            else f"rr: {subject}: an empty requirement list is deprecated; pass requirement=None",
-            DeprecationWarning,
-            stacklevel=stacklevel + 1,
-        )
-    return [str(v) for v in values]
+        raise multiple_error(subject, ids)
+    warnings.warn(
+        f"rr: {subject}: a list of requirement ids is deprecated; pass the ONE id as a string (requirement={ids[0]!r})"
+        if ids
+        else f"rr: {subject}: an empty requirement list is deprecated; pass requirement=None",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return ids
 
 
 @dataclass
@@ -230,11 +223,11 @@ class JUnitWriter:
         """Record one case.
 
         ``requirement`` is the one id the case verifies (or ``None``). A list
-        or tuple there, or in the deprecated ``requirements=`` keyword, still
-        records every id it holds, with a deprecation warning (a
-        :class:`~rules_requirements.hooks.ids.MultipleRequirementsWarning` when
-        it names several: the case is then quarantined). ``file`` overrides
-        the writer's source file.
+        or tuple there, or in the deprecated ``requirements=`` keyword, is
+        accepted with a deprecation warning when it names one id or none, and
+        is a :class:`~rules_requirements.hooks.ids.MultipleRequirementsError`
+        (RR-E101) when it names several. ``file`` overrides the writer's
+        source file.
         """
         # the warning points at the caller of add()
         ids = _resolve_ids(requirement, requirements, f"JUnitWriter case {name!r}", stacklevel=2)

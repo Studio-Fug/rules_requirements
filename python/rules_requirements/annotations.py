@@ -15,7 +15,7 @@ files (``test_*.py``, ``*_test.*``, ``tests/`` ...); ``@rr.implements`` /
 ``@pytest.mark.rr(...)`` / ``@pytest.mark.requirements(...)``,
 ``rr::verifies!(...)`` (Rust), ``RR_VERIFIES(...)`` (googletest) and
 ``RR_CASE(name, "ID")`` (``rr_case.h``). A *verifies* annotation naming
-several ids is deprecated (rule ``multi-verifies-annotation``,
+several ids is an error by default (rule ``multi-verifies-annotation``,
 :func:`multi_verifies`): a test case verifies at most one requirement.
 
 Each :class:`Reference` records the ids, the relation, the location, the

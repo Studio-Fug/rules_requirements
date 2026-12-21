@@ -3,6 +3,129 @@
 This page is the detailed record of each release. `CHANGELOG.md` at the
 repository root summarises each version in a few lines and links here.
 
+## 0.4.0 (2026-12-21)
+
+**Strict.** 0.3 made a test case verify at most one requirement and
+quarantined anything else; 0.4 makes the other forms impossible to write.
+Every hook refuses a declaration naming two ids — at collection, import or
+compile time, or by failing the test — and the model is the default record
+of which case verifies what: `attribution: model` is the default, and
+`hybrid` is an explicit, warned transition. The deprecated 0.3 aliases and
+views are gone.
+
+A project that finished {doc}`guides/migrating-to-per-case` (model mode,
+single-id tags, `{target, cases}` claims) bumps the pin and changes nothing
+else. The [upgrade guide](#upgrade-guide-0-4) below covers the rest.
+
+### Changed
+
+- **`config.attribution` defaults to `model`** ({ref}`attribution-modes`). A
+  case no claim selects is unowned, whatever its tag (`unclaimed-tag`).
+  `attribution: hybrid` still works, but only when written, and raises the
+  new configurable rule **`hybrid-mode`** (a warning; `--strict` escalates
+  it; JUnit family `claims`). *Who notices:* a 0.3 model without an
+  `attribution` key whose tags owned cases no claim covers: those cases
+  become unowned, and their requirements read UNVERIFIED or INCOMPLETE.
+  *Do:* `rr migrate apply --stage model`, which on 0.4 still reads such a
+  model as hybrid (so the owner table it proves unchanged is 0.3's), or
+  write `attribution: hybrid` for now.
+- **`bare-target-reference` and `multi-verifies-annotation` default to
+  `error`** ({ref}`rules`). A 0.2 claim form (a bare label, `{target}`,
+  `{target, level}`) fails `rr validate`, `<model>_test` and `rr report`
+  (exit 2); a *verifies* annotation naming several ids fails `rr scan`,
+  `rr check-annotations` and `rr report --scan`. `config.rules:
+  {<rule>: warning}` relaxes either. `rr migrate plan` and `rr migrate
+  apply` still load a model with 0.2 claim forms.
+- **Multi-id authoring is an error in every hook**
+  ({ref}`multi-id-deprecation`):
+  - pytest: a marker naming several ids (or several markers at one scope, a
+    marker and `@rr.verifies` on one function or class, sibling base classes
+    or a `pytest.param` mark naming different ids) raises
+    `pytest.UsageError("rr: <nodeid>: marker names PR-13, PR-29; a test
+    case verifies at most one requirement [RR-E101]")` at collection, one
+    line per declaration: pytest exits 4 and runs nothing.
+  - `@rr.verifies`: a second positional id is a `TypeError`; one string
+    naming several ids is a `MultipleRequirementsError` (a `ValueError`);
+    stacked on a definition that already verifies a different id, a
+    `ValueError` (`rr.verifies: test_x already verifies PR-4 [RR-E101]`).
+    The same id stacked again is allowed.
+  - unittest (`rr.unittest_main()`, `hooks.unittest.run`): a class whose
+    sibling base classes name different ids is a `MultipleRequirementsError`
+    before any test runs; `main()` prints it and returns 4.
+  - `JUnitWriter`: a list naming several ids raises
+    `MultipleRequirementsError` and records nothing. A list naming one id is
+    still accepted, with a `DeprecationWarning`.
+  - googletest: `RR_VERIFIES(id)` takes one argument (two no longer compile).
+    A list (`"A, B"`) or a second, different id in one test fails the test
+    (`ADD_FAILURE`, RR-E101) and records nothing more; an empty id is
+    RR-E104; the same id again is a no-op. Called where no test runs —
+    `SetUpTestSuite`, an `Environment`, `main` — it fails with RR-E103 and
+    records nothing (0.3 recorded a suite-level property that no case
+    inherited).
+  - Rust: `verifies!` has two arms, `verifies!(id)` and
+    `verifies!(id; level = l)`, so two ids do not compile. A list or a
+    second, different id in one test panics (`rr::verifies!(B): test already
+    verifies A [RR-E101]`), which fails the test. `rr::trace_line` takes one
+    id: `trace_line(test, id, level)`.
+  - node:test: a case whose raw diagnostics name several ids is written as
+    failed with the RR-E101 message and no `requirement` property, and
+    `rr_node_test` exits 1 (0.3 wrote every id and warned).
+    `verifies(t, id)` already threw.
+
+  Evidence that names several ids anyway (an older hook, hand-written JUnit,
+  another tool) is still quarantined, as in 0.3. `rr migrate apply --stage
+  tags` still reads a tree that names several ids, to rewrite it: its
+  collection check runs without the JUnit hook, and `@rr.verifies` accepts
+  several ids while `RR_COLLECT_DUMP` is set.
+- **`TestCase.requirements` assignment** raises `AttributeError` (see
+  *Removed*), so a third-party ingestor written for 0.2 fails loudly instead
+  of setting an attribute nothing reads.
+
+### Added
+
+- `rules_requirements.hooks.ids.MultipleRequirementsError` (a `ValueError`),
+  `multiple_message()` and `multiple_error()`.
+- The `hybrid-mode` rule, and `default` values for `config.attribution` and
+  the new rule defaults in `schema/rules_requirements.schema.json`.
+- The JSON report's `cases` rows carry `message` (the first line, at most 300
+  characters) for a failed or error case: what `evidence[]` entries held.
+
+### Removed
+
+- `TestCase.requirements` (the constructor keyword, the property and its
+  setter) and `Evidence.for_id`: use `TestCase.declared`, and
+  `Attribution.members_of()` / `matrix.verdicts[id].evidence` for an
+  entity's cases.
+- The JSON report's per-entity `evidence` array (the 0.2 view of the owned
+  members). Read the owned `members` (`case`, `target`, `state`, `level`,
+  `stale`) and the `cases` rows. The Markdown and HTML reports are
+  unchanged. `rr check-report` still checks `evidence` in a 0.3 report.
+- The `untraced-failure` gap; `unattributed-failure`, added in 0.3, is the
+  one gap for a failure no entity owns.
+- No hook issues `MultipleRequirementsWarning` any more. The class stays, so
+  a warning filter naming it keeps working.
+
+(upgrade-guide-0-4)=
+### Upgrade guide
+
+{ref}`what-0-4-changes` in the migration guide. In short:
+
+1. A project in model mode — `attribution: model` written, single-id tags,
+   `{target, cases}` (or `whole: true` with a reason) claims — bumps the pin
+   (`bazel_dep(name = "rules_requirements", version = "0.4.0")`, `pip
+   install rules_requirements==0.4.0`) and is done. A project that never
+   wrote the key but never relied on a tag owning a case is in the same
+   position.
+2. A model relying on 0.3's hybrid default: run `rr migrate apply --stage
+   model` (on 0.3 or 0.4) and set `sets_lock`; or write `attribution:
+   hybrid` and accept the `hybrid-mode` warning until you do.
+3. Convert 0.2 claim forms and multi-id *verifies* annotations, or relax
+   `bare-target-reference` / `multi-verifies-annotation` to `warning`.
+4. Split or retag any test that still names two ids; on 0.4 it fails before
+   it can produce evidence. Python code reading `TestCase.requirements`,
+   `Evidence.for_id` or a report's `evidence` array moves to `declared`,
+   `members_of()` and `members`.
+
 ## 0.3.0 (2026-10-05)
 
 **One owner per test case.** A test case verifies at most one requirement; a

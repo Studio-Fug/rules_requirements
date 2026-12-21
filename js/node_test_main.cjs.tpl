@@ -118,8 +118,9 @@ function readRows(file) {
   return rows;
 }
 
-// The properties of a case from its rr diagnostics: requirement(s), level,
-// artifact.* — then rr.file.
+// The properties of a case from its rr diagnostics: requirement, level,
+// artifact.* — then rr.file. A case naming several ids is a misuse
+// (RR-E101): it gets no requirement property and `misuse` says why.
 function caseProps(c, diags, test) {
   const ids = [];
   let level = "";
@@ -131,17 +132,18 @@ function caseProps(c, diags, test) {
     } else if (key === "level") level = value;
     else artifact.push([key, value]);
   }
+  let misuse = "";
   if (ids.length > 1) {
-    process.stderr.write(
-      `rr_node_test: warning: ${c.classname}::${c.name} names ${ids.join(", ")}; ` +
-        "a test case verifies at most one requirement [RR-E101]\n",
-    );
+    misuse =
+      `rr: ${c.classname}::${c.name} names ${ids.join(", ")}; ` +
+      "a test case verifies at most one requirement [RR-E101]";
+    process.stderr.write(`rr_node_test: error: ${misuse}\n`);
   }
-  // One property per id: with several, ingest sees every one (and a later
-  // rules_requirements quarantines the case) rather than a silent pick.
-  const props = ids.map((id) => ["requirement", id]);
+  // Never a silent pick, never two: a case naming several ids fails and
+  // declares none.
+  const props = misuse ? [] : ids.map((id) => ["requirement", id]);
   if (level || LEVEL) props.push(["level", level || LEVEL]);
-  return props.concat(artifact, [["rr.file", workspacePath(c.file, test)]]);
+  return { props: props.concat(artifact, [["rr.file", workspacePath(c.file, test)]]), misuse };
 }
 
 // Turns the reporter's rows and the exit status into <testcase> records, in
@@ -166,6 +168,7 @@ function render(rows, run, test, plain) {
     ],
   });
   const out = [];
+  out.misuse = false; // a case named several ids: the target fails
   let cases = 0;
   let failed = false;
   let scopes = 0;
@@ -175,8 +178,13 @@ function render(rows, run, test, plain) {
   for (const row of rows) {
     if (row.kind === "case") {
       cases++;
-      failed = failed || row.status === "failed";
-      out.push({ ...row, props: caseProps(row, diags.get(row.i) ?? [], test) });
+      const { props, misuse } = caseProps(row, diags.get(row.i) ?? [], test);
+      if (misuse) {
+        out.misuse = true;
+        const message = row.message ? `${misuse}\n${row.message}` : misuse;
+        out.push({ ...row, status: "failed", message, props });
+      } else out.push({ ...row, props });
+      failed = failed || row.status === "failed" || Boolean(misuse);
       // Two tests reporting as one case key ("a > b" as a describe name vs a
       // nested describe; "::" in a name): say so, rather than merge silently.
       const key = `${row.classname}::${row.name}`;
@@ -319,7 +327,9 @@ async function main() {
   const result = { code, signal: child.signal, error: child.error ? String(child.error.message || child.error) : "" };
   if (child.error) process.stderr.write(`rr_node_test: cannot run node: ${result.error}\n`);
   try {
-    if (xml && scratch) writeJUnit(xml, render(readRows(casesOut), result, test, plain));
+    const cases = scratch ? render(readRows(casesOut), result, test, plain) : [];
+    if (cases.misuse && code === 0) code = 1;
+    if (xml && scratch) writeJUnit(xml, cases);
   } catch (e) {
     process.stderr.write(`rr_node_test: warning: cannot write ${xml}: ${e.message}\n`);
   }

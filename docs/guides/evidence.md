@@ -56,8 +56,8 @@ trace line, a node diagnostic — is split on commas and whitespace, and an
 `[rr:ID]` tag in a case's name is one more declared id. A case that ends up
 declaring more than one distinct id keeps all of them: attribution then
 quarantines it (`multi-tag`), so it counts for no requirement and every id it
-names reads INVALID. The hooks that can write such evidence warn
-({ref}`multi-id-deprecation`), and 0.4 rejects it.
+names reads INVALID. Since 0.4 no hook writes such evidence
+({ref}`multi-id-deprecation`); an older hook or another tool still can.
 
 What a declared id is worth depends on `config.attribution`
 ({ref}`attribution-modes`). In `hybrid` mode a single declared id owns a case

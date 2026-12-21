@@ -1,23 +1,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Quarantine inputs: what the hooks declare for the integration evidence.
+"""What the hooks declare for the integration evidence.
 
-A test case verifies at most one requirement. The two deprecated multi-id
-cases (``rust_hook_test::multiple_ids`` and
-``GtestHook::IdsAccumulateAcrossCalls``) must reach the evidence with EVERY id
-they name, so attribution quarantines them (they verify none of those
-requirements); no other case may declare more than one id. A target-scope
-``exit-status`` case (``leaky_wrapped_test`` passes its only test, then exits
-1) declares no id at all, while the passing case keeps its own one. Whether
-the quarantine itself happens is attribution's job, asserted where it runs.
+A test case verifies at most one requirement, and since 0.4 no hook can
+write two: a second id fails the test (googletest, Rust) instead. The guard
+cases that provoke that on purpose (``GtestHook::SecondIdFailsTheTest``,
+``rust_hook_test::second_id_panics``) declare their first id alone; no case
+declares more than one. A target-scope ``exit-status`` case
+(``leaky_wrapped_test`` passes its only test, then exits 1) declares no id
+at all, while the passing case keeps its own one.
 """
 
 import sys
 
 from rules_requirements import ingest
 
-MULTI_ID = {
-    "rust_hook_test::multiple_ids": {"REQ-4", "REQ-1"},
-    "GtestHook::IdsAccumulateAcrossCalls": {"REQ-3", "REQ-1"},
+FIRST_ID_ONLY = {
+    "rust_hook_test::second_id_panics": ("REQ-4",),
+    "GtestHook::SecondIdFailsTheTest": ("REQ-3",),
 }
 
 
@@ -28,13 +27,13 @@ def check(ok: bool, what: str) -> None:
 
 def main(argv: list) -> int:
     cases = {f"{c.classname}::{c.name}" if c.classname else c.name: c for c in ingest.collect(argv).cases}
-    for name, ids in MULTI_ID.items():
+    for name, ids in FIRST_ID_ONLY.items():
         check(name in cases, f"{name} is missing from the evidence ({sorted(cases)})")
-        got = set(cases[name].declared)
-        check(got == ids, f"{name} declares {sorted(got)}, expected every id it names: {sorted(ids)}")
+        got = cases[name].declared
+        check(got == ids, f"{name} declares {list(got)}, expected its first id alone: {list(ids)}")
+        check(cases[name].status == "passed", f"{name} is {cases[name].status}: its guard did not fire")
     for name, case in cases.items():
-        if name not in MULTI_ID:
-            check(len(case.declared) <= 1, f"{name} declares {list(case.declared)}: more than one id")
+        check(len(case.declared) <= 1, f"{name} declares {list(case.declared)}: more than one id")
         if case.name == "exit-status":
             check(not case.declared, f"{name}: a target-scope exit-status case declares no requirement")
             check(case.properties.get("rr.scope") == "target", f"{name} is not target-scope: {case.properties}")

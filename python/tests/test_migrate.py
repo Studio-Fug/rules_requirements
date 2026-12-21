@@ -265,13 +265,13 @@ def test_census_follows_today_semantics(tmp_path):
         )
     )
     cases = [
-        TestCase("need", "passed", classname="c", requirements=("UN-1", "REQ-2"), target="//q:t"),
-        TestCase("risky", "passed", classname="c", requirements=("RISK-1", "REQ-9", "REQ-2"), target="//q:t"),
-        TestCase("claimed", "passed", classname="c", requirements=("REQ-2",), target="//p:t"),
+        TestCase("need", "passed", classname="c", declared=("UN-1", "REQ-2"), target="//q:t"),
+        TestCase("risky", "passed", classname="c", declared=("RISK-1", "REQ-9", "REQ-2"), target="//q:t"),
+        TestCase("claimed", "passed", classname="c", declared=("REQ-2",), target="//p:t"),
         TestCase(
             "exit-status",
             "failed",
-            requirements=("REQ-1", "REQ-2"),
+            declared=("REQ-1", "REQ-2"),
             target="//p:t",
             properties={"rr.scope": "target"},
         ),

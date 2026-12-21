@@ -30,10 +30,15 @@ def test_json_is_deterministic_and_complete(tmp_path, model):
     req3 = d["requirements"][2]
     assert req3["status"] == "UNDER-VERIFIED" and req3["stale"] and req3["pyramid_violation"]
     assert req3["method"] == "TM-1" and req3["implements"] == ["MIT-1"]
-    assert req3["evidence"] == [
-        {"name": "suite::cutoff", "status": "passed", "level": "hil", "target": "//pkg:t", "stale": True}
-    ]
-    assert d["requirements"][1]["evidence"][0]["message"] == "boom"
+    assert req3["members"] == [
+        {
+            "case": "//pkg:t#suite::cutoff", "target": "//pkg:t", "selector": "tag", "via": "tag",
+            "state": "passed", "owned": True, "level": "hil", "stale": True,
+        }
+    ]  # fmt: skip
+    # 0.4 writes no evidence[] view: the members are the entity's evidence.
+    assert not any("evidence" in e for section in ("user_needs", "requirements", "mitigations") for e in d[section])
+    assert d["requirements"][1]["members"][0]["state"] == "failed"
     risk = d["risks"][0]
     assert risk["score"] == 12 and risk["residual_score"] == 4 and risk["hazard"] == "Heater stuck on"
     assert d["test_methods"][0]["used_by"] == ["REQ-3"]
@@ -204,7 +209,7 @@ def test_v2_entities_carry_their_set_members_and_basis(tmp_path, model):
         ("//pkg:t#suite::both", "quarantined", "tag"),
         ("//pkg:t#suite::heat", "passed", "tag"),
     ]
-    assert req1["evidence"] == [{"name": "suite::heat", "status": "passed", "level": "simulation", "target": "//pkg:t"}]
+    assert "evidence" not in req1
     assert req3["members"] == [] and req3["set"]["members"] == 0 and req3["set"]["complete"] is False
     un1 = d["user_needs"][0]
     assert un1["basis"] == "derived" and un1["derived_from"] == ["REQ-1"] and un1["members"] == []

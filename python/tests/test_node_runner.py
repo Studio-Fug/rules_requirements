@@ -199,8 +199,8 @@ def test_nesting_subtests_and_concurrency(run_fixture):
     assert all(c.status == "passed" for c in r.cases)
     # Under `concurrency`, each diagnostic still lands on its own test.
     for name in ("slow", "fast", "medium"):
-        assert cases[f"nesting > concurrent::{name}"].requirements == (f"REQ-{name}",)
-    assert cases["nesting::top level"].requirements == ()
+        assert cases[f"nesting > concurrent::{name}"].declared == (f"REQ-{name}",)
+    assert cases["nesting::top level"].declared == ()
     assert cases["nesting::top level"].properties == {"rr.file": "tests/node/nesting.test.cjs"}
     # spec still writes the human-readable log.
     assert "top level" in r.stdout
@@ -259,26 +259,26 @@ def test_diagnostics_become_properties_of_their_own_case(run_fixture):
     assert r.code == 1  # two cases fail on purpose
     cases = r.by_path()
     raw = cases["diagnostics::raw diagnostics"]
-    assert (raw.requirements, raw.level, raw.artifact) == (("REQ-1",), "hil", {"board_rev": "C"})
+    assert (raw.declared, raw.level, raw.artifact) == (("REQ-1",), "hil", {"board_rev": "C"})
     helper = cases["diagnostics::the verifies helper"]
-    assert (helper.requirements, helper.level, helper.status) == (("REQ-2",), "sil", "passed")
+    assert (helper.declared, helper.level, helper.status) == (("REQ-2",), "sil", "passed")
     second = cases["diagnostics::verifies refuses a second id"]
     assert second.status == "failed"
-    assert second.requirements == ("REQ-3",)
+    assert second.declared == ("REQ-3",)
     assert "already verifies REQ-3 [RR-E101]" in second.message
     listed = cases["diagnostics::verifies refuses an id list"]
-    assert (listed.status, listed.requirements) == ("failed", ())
+    assert (listed.status, listed.declared) == ("failed", ())
     assert "[RR-E104]" in listed.message
-    assert cases["diagnostics::no diagnostics"].requirements == ()
-    assert cases["diagnostics > after a sibling's diagnostics::first"].requirements == ("REQ-7",)
-    assert cases["diagnostics > after a sibling's diagnostics::second"].requirements == ()
+    assert cases["diagnostics::no diagnostics"].declared == ()
+    assert cases["diagnostics > after a sibling's diagnostics::first"].declared == ("REQ-7",)
+    assert cases["diagnostics > after a sibling's diagnostics::second"].declared == ()
     # A diagnostic from a hook is never guessed onto a case.
     assert "uncorrelated rr diagnostic 'rr.requirement=REQ-from-a-hook'" in r.stderr
-    assert all("REQ-from-a-hook" not in c.requirements for c in r.cases)
+    assert all("REQ-from-a-hook" not in c.declared for c in r.cases)
     # Not even a root after() hook's, which node reports right after the last
     # case, at nesting 0.
     assert "uncorrelated rr diagnostic 'rr.requirement=REQ-from-a-root-after-hook'" in r.stderr
-    assert cases["diagnostics > after a sibling's diagnostics::second"].requirements == ()
+    assert cases["diagnostics > after a sibling's diagnostics::second"].declared == ()
     # The documented import still loads the file outside rr_node_test.
     assert r.plain_code == 0
 
@@ -294,7 +294,7 @@ def test_a_root_after_hook_diagnostic_in_a_one_line_file_is_no_case(run_fixture)
         )
     )
     assert r.code == 0
-    assert [(c.name, c.requirements) for c in r.cases] == [("only case", ())]
+    assert [(c.name, c.declared) for c in r.cases] == [("only case", ())]
     assert "uncorrelated rr diagnostic 'rr.requirement=REQ-hook'" in r.stderr
 
 
@@ -309,7 +309,7 @@ def test_one_line_file_keeps_each_tests_own_diagnostics(run_fixture):
         )
     )
     assert r.code == 0
-    assert [(c.name, c.requirements) for c in r.cases] == [("a", ("REQ-a",)), ("b", ("REQ-b",))]
+    assert [(c.name, c.declared) for c in r.cases] == [("a", ("REQ-a",)), ("b", ("REQ-b",))]
 
 
 def _reporter_rows(tmp_path, events):
@@ -468,7 +468,7 @@ def test_a_declared_level_beats_the_default(run_fixture):
 
 
 @needs_reporters
-def test_several_ids_are_all_written_with_a_warning(run_fixture):
+def test_several_ids_fail_the_case_and_the_target(run_fixture):
     r = run_fixture(
         (
             "multi",
@@ -487,13 +487,14 @@ def test_several_ids_are_all_written_with_a_warning(run_fixture):
             """,
         )
     )
-    assert r.code == 0
-    # Never a silent pick: ingest sees every id (and the stderr says why not).
-    assert [c.requirements for c in r.cases] == [("REQ-1", "REQ-2"), ("REQ-3", "REQ-4"), ("REQ-5", "REQ-6")]
-    assert "multi::names a spaced list names REQ-5, REQ-6;" in r.stderr
-    assert "multi::names two names REQ-1, REQ-2; a test case verifies at most one requirement [RR-E101]" in r.stderr
+    assert r.code == 1  # 0.4: an error, as a multi-id pytest marker is
+    # Never a silent pick, never two: each case fails and declares no id.
+    assert [(c.status, c.declared) for c in r.cases] == [("failed", ())] * 3
+    assert "rr: multi::names a spaced list names REQ-5, REQ-6;" in r.stderr
+    e101 = "rr: multi::names two names REQ-1, REQ-2; a test case verifies at most one requirement [RR-E101]"
+    assert e101 in r.stderr and r.cases[0].message.startswith(e101)
     props = ET.parse(r.xml).getroot().findall(".//testcase[@name='names two']/properties/property[@name='requirement']")
-    assert [p.get("value") for p in props] == ["REQ-1", "REQ-2"]
+    assert props == []
 
 
 @needs_reporters
@@ -568,7 +569,7 @@ def test_rr_file_of_a_test_defined_in_a_helper_module(run_fixture, bazel_layout)
     # helper's rr.file is its workspace path, not one inside the runfiles.
     r = run_fixture("uses_helper", helpers=["helper_cases.cjs"], bazel_layout=bazel_layout)
     assert r.code == 0, r.stderr
-    assert [(c.name, c.requirements, c.properties["rr.file"]) for c in r.cases] == [
+    assert [(c.name, c.declared, c.properties["rr.file"]) for c in r.cases] == [
         ("own", (), "tests/node/uses_helper.test.cjs"),
         ("defined in a helper", ("REQ-9",), "tests/node/helper_cases.cjs"),
     ]

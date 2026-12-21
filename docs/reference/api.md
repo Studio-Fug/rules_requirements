@@ -21,7 +21,8 @@ for member in matrix.attribution.members_of("REQ-1"):
 
 `build_matrix` always runs {py:func}`rules_requirements.attribution.attribute`,
 the one function that decides which entity a test case verifies; verdicts read
-nothing else. `Evidence.for_id` (the cases that *declare* an id) is deprecated.
+nothing else. (`Evidence.for_id`, the cases that *declare* an id, was removed
+in 0.4.)
 
 ## Model
 
@@ -113,7 +114,7 @@ nothing else. `Evidence.for_id` (the cases that *declare* an id) is deprecated.
    :members: CheckPlan, HarnessError
 
 .. automodule:: rules_requirements.hooks.ids
-   :members: MultipleRequirementsWarning, split_ids, check_id, warn_multiple
+   :members: MultipleRequirementsError, MultipleRequirementsWarning, split_ids, check_id, multiple_message, multiple_error, warn_multiple
 
 .. automodule:: rules_requirements.hooks.pytest_plugin
    :members: trace_of

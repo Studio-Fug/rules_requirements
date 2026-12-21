@@ -14,7 +14,7 @@ import pytest
 from rules_requirements import ingest, rr
 from rules_requirements.hooks import junit_writer, wrap
 from rules_requirements.hooks import unittest as rr_unittest
-from rules_requirements.hooks.ids import MultipleRequirementsWarning
+from rules_requirements.hooks.ids import MultipleRequirementsError
 
 PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,7 +34,7 @@ SAMPLE = textwrap.dedent(
 
     pytestmark = pytest.mark.rr("REQ-1", level="sil")
 
-    @pytest.mark.rr("REQ-2", "REQ-3, REQ-2", level="hil", artifact={"fw": "7"})
+    @pytest.mark.rr("REQ-2", level="hil", artifact={"fw": "7"})
     def test_marked():
         pass
 
@@ -65,20 +65,19 @@ SAMPLE = textwrap.dedent(
 def _check_sample(xml):
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
     # The nearest scope naming an id wins (P2): the module's REQ-1 is replaced,
-    # never added. test_marked's own marker names two ids (deprecated): both
-    # are recorded, so attribution quarantines it.
-    assert cases["test_marked"].requirements == ("REQ-2", "REQ-3")
+    # never added.
+    assert cases["test_marked"].declared == ("REQ-2",)
     assert cases["test_marked"].level == "hil"
     assert cases["test_marked"].artifact == {"fw": "7"}
     assert cases["test_legacy_alias"].status == "failed"
-    assert cases["test_legacy_alias"].requirements == ("REQ-4",)
+    assert cases["test_legacy_alias"].declared == ("REQ-4",)
     assert cases["test_module_default"].status == "skipped"
-    assert cases["test_module_default"].requirements == ("REQ-1",)
+    assert cases["test_module_default"].declared == ("REQ-1",)
     assert cases["test_module_default"].level == "sil"
-    assert cases["test_decorated"].requirements == ("REQ-5",)
+    assert cases["test_decorated"].declared == ("REQ-5",)
     assert cases["test_decorated"].level == "inspection"  # the method's own decorator is nearest
     # a skip marker must not lose the traces (pytest skips before setup hooks)
-    assert cases["test_skip_marked"].status == "skipped" and cases["test_skip_marked"].requirements == ("REQ-6",)
+    assert cases["test_skip_marked"].status == "skipped" and cases["test_skip_marked"].declared == ("REQ-6",)
     # rr.file: the test file relative to the workspace (here: the run's cwd or an absolute path)
     assert all(c.properties.get("rr.file", "").endswith("test_sample.py") for c in cases.values())
     # nearest level wins across both marker names
@@ -115,7 +114,7 @@ def test_markers_added_by_conftest_are_recorded(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "conftest", sys.modules["conftest"])
     assert pytest_runner.main(str(tmp_path / "main.py")) == 1
     (case,) = ingest.collect([str(xml)]).cases
-    assert case.status == "failed" and case.requirements == ("REQ-1",) and case.level == "hil"
+    assert case.status == "failed" and case.declared == ("REQ-1",) and case.level == "hil"
 
 
 def test_pytest_runner_subprocess(tmp_path):
@@ -132,11 +131,8 @@ def test_pytest_runner_subprocess(tmp_path):
     )
     assert proc.returncode == 1, proc.stdout + proc.stderr
     _check_sample(xml)
-    # multi-id markers still record every id (above), but warn once per declaration
     out = proc.stdout + proc.stderr
-    assert "MultipleRequirementsWarning" in out and "RR-E101" in out
-    assert "test_sample.py::test_marked: marker names REQ-2, REQ-3" in out
-    assert "test_legacy_alias: marker" not in out  # one id per scope: no warning
+    assert "RR-E101" not in out  # one id per scope
 
 
 def test_pytest_single_id_markers_do_not_warn(tmp_path):
@@ -159,12 +155,12 @@ def test_pytest_single_id_markers_do_not_warn(tmp_path):
         text=True,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    cases = {c.name: c.requirements for c in ingest.collect([str(xml)]).cases}
+    cases = {c.name: c.declared for c in ingest.collect([str(xml)]).cases}
     # nearest wins (P2): a param mark replaces the function's, which replaces the module's
     assert cases == {"test_a": ("REQ-2",), "test_b[1]": ("REQ-3",), "test_b[2]": ("REQ-1",)}
 
 
-def test_pytest_multi_id_module_marker_warns_once(tmp_path):
+def test_pytest_multi_id_module_marker_is_a_usage_error(tmp_path):
     (tmp_path / "test_mod.py").write_text(
         "import pytest\npytestmark = pytest.mark.rr('REQ-1, REQ-2')\ndef test_a():\n    pass\ndef test_b():\n    pass\n"
     )
@@ -177,9 +173,11 @@ def test_pytest_multi_id_module_marker_warns_once(tmp_path):
         capture_output=True,
         text=True,
     )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert proc.stdout.count("test_mod.py: marker names REQ-1, REQ-2") == 1, proc.stdout
-    assert {c.requirements for c in ingest.collect([str(tmp_path / "out.xml")]).cases} == {("REQ-1", "REQ-2")}
+    # 0.4: collection fails (pytest's usage error, exit 4) and no test runs.
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    message = "rr: test_mod.py: marker names REQ-1, REQ-2; a test case verifies at most one requirement [RR-E101]"
+    assert proc.stderr.count(message) == 1, proc.stderr  # once per declaration, not per test
+    assert ingest.collect([str(tmp_path / "out.xml")]).cases == []
 
 
 _CLASS_MARK_FORMS = {
@@ -221,7 +219,7 @@ def test_marked_subclass_of_marked_base_does_not_warn(tmp_path, form):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "MultipleRequirementsWarning" not in proc.stdout, proc.stdout
-    cases = {(c.classname, c.name): set(c.requirements) for c in ingest.collect([str(xml)]).cases}
+    cases = {(c.classname, c.name): set(c.declared) for c in ingest.collect([str(xml)]).cases}
     # The subclass's own declaration replaces its base's (nearest wins), for
     # its own tests and the ones it inherits.
     sub = {name: ids for (cls, name), ids in cases.items() if cls.endswith("TestSub")}
@@ -231,9 +229,9 @@ def test_marked_subclass_of_marked_base_does_not_warn(tmp_path, form):
 
 
 @pytest.mark.parametrize("form", sorted(_CLASS_MARK_FORMS))
-def test_subclass_pytestmark_naming_several_ids_still_warns(tmp_path, form):
-    """A single declaration site that names several ids still warns — even on a
-    subclass whose base is also marked — and names that site's ids, not the
+def test_subclass_pytestmark_naming_several_ids_is_an_error(tmp_path, form):
+    """A single declaration site that names several ids is an error, even on
+    a subclass whose base is also marked, naming that site's ids, not the
     base's id merged in."""
     (tmp_path / "test_inh2.py").write_text(
         "import pytest\n\n\n"
@@ -249,15 +247,15 @@ def test_subclass_pytestmark_naming_several_ids_still_warns(tmp_path, form):
         capture_output=True,
         text=True,
     )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "marker names REQ-2, REQ-3" in proc.stdout, proc.stdout
-    assert "REQ-1, REQ-2" not in proc.stdout  # not the false base-plus-subclass merge
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert "marker names REQ-2, REQ-3" in proc.stderr, proc.stderr
+    assert "REQ-1, REQ-2" not in proc.stderr  # not the false base-plus-subclass merge
 
 
 def _sample_cases():
     class _Sample(unittest.TestCase):
-        @rr.verifies("REQ-1", level="sil")
-        @rr.verifies("REQ-2", artifact={"k": "v"})
+        @rr.verifies("REQ-2", level="sil")
+        @rr.verifies("REQ-2", artifact={"k": "v"})  # the same id twice: one declaration
         def test_pass(self):
             pass
 
@@ -289,21 +287,20 @@ def _sample_cases():
 
 
 def test_unittest_runner(tmp_path):
-    with pytest.warns(MultipleRequirementsWarning, match="stacked decorators"):  # REQ-1 + REQ-2 on test_pass
-        sample = _sample_cases()
+    sample = _sample_cases()
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in sample])
     xml = tmp_path / "u.xml"
     ok = rr_unittest.run(suite, str(xml), "sample", verbosity=0)
     assert not ok
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
-    assert cases["test_pass"].requirements == ("REQ-2", "REQ-1") and cases["test_pass"].level == "sil"
+    assert cases["test_pass"].declared == ("REQ-2",) and cases["test_pass"].level == "sil"
     assert cases["test_pass"].artifact == {"k": "v"}
     assert cases["test_fail"].status == "failed" and "nope" in cases["test_fail"].message
     assert cases["test_error"].status == "error"
     assert cases["test_skip"].status == "skipped"
     assert cases["test_xfail"].status == "skipped"  # a documented known defect is not evidence
     assert cases["test_xpass"].status == "failed"
-    assert cases["test_inherits"].requirements == ("REQ-9",) and cases["test_inherits"].level == "hil"
+    assert cases["test_inherits"].declared == ("REQ-9",) and cases["test_inherits"].level == "hil"
     assert cases["test_pass"].classname.endswith("_Sample")
 
 
@@ -351,22 +348,22 @@ def test_unittest_subtests_and_fixture_errors(tmp_path):
         assert not rr_unittest.run(suite, str(xml), "s", verbosity=0)
         cases = ingest.collect([str(xml)]).cases
         fixture = next(c for c in cases if c.name == "setUpClass")
-        assert fixture.status == "error" and fixture.requirements == ("REQ-8",) and fixture.duration < 60
+        assert fixture.status == "error" and fixture.declared == ("REQ-8",) and fixture.duration < 60
         assert fixture.properties["rr.file"].endswith("test_hooks.py"), fixture.properties  # the class's file
         sub = [c for c in cases if c.name.startswith("test_many")]
-        assert [c.status for c in sub] == ["failed", "failed"] and sub[0].requirements == ("REQ-9",)
+        assert [c.status for c in sub] == ["failed", "failed"] and sub[0].declared == ("REQ-9",)
         assert "(i=2)" in sub[0].name
         # unittest reports no outcome for the test itself: its own key reads failed, not missing
-        assert sub[1].name == "test_many" and sub[1].requirements == ("REQ-9",)
+        assert sub[1].name == "test_many" and sub[1].declared == ("REQ-9",)
         assert sub[1].message == "subtest(s) failed: (i=2)"
     finally:
         globals().pop("Broken", None)
 
 
-def test_unittest_sibling_base_classes_naming_different_ids_record_both(tmp_path):
+def test_unittest_sibling_base_classes_naming_different_ids_are_refused(tmp_path):
     """unittest: as under pytest, bases no nearer class overrides are one
-    scope; two naming different ids record both (quarantined), not the first
-    in the MRO. A fixture error in such a class carries the same ids."""
+    scope; two naming different ids are an RR-E101 error before any test
+    runs, not resolved by MRO order. A base reached twice is one id."""
 
     @rr.verifies("REQ-1")
     class MixA:
@@ -391,32 +388,33 @@ def test_unittest_sibling_base_classes_naming_different_ids_record_both(tmp_path
         def test_shared(self):
             pass
 
-    class BrokenBoth(MixA, MixB, unittest.TestCase):
-        @classmethod
-        def setUpClass(cls):
-            raise RuntimeError("no bench")
+    xml = tmp_path / "b.xml"
+    both = unittest.defaultTestLoader.loadTestsFromTestCase(Both)
+    with pytest.raises(MultipleRequirementsError, match=r"Both: inherited from .*MixA, .*MixB names REQ-1, REQ-2"):
+        rr_unittest.run(unittest.TestSuite([both]), str(xml), "b", verbosity=0)
+    assert not xml.exists()  # nothing ran
+    shared = unittest.defaultTestLoader.loadTestsFromTestCase(Shared)
+    assert rr_unittest.run(unittest.TestSuite([shared]), str(xml), "b", verbosity=0)
+    cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
+    assert cases["test_shared"].declared == ("REQ-2",) and cases["test_shared"].level == "hil"
 
-        def test_never_runs(self):
-            pass
 
-    BrokenBoth.__module__, BrokenBoth.__qualname__ = __name__, "BrokenBoth"
-    globals()["BrokenBoth"] = BrokenBoth
-    try:
-        suite = unittest.TestSuite(
-            [unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in (Both, Shared, BrokenBoth)]
-        )
-        xml = tmp_path / "b.xml"
-        with pytest.warns(MultipleRequirementsWarning, match=r"Both: inherited from .*MixA, .*MixB") as caught:
-            rr_unittest.run(suite, str(xml), "b", verbosity=0)
-        assert ["Both" in str(w.message) for w in caught] == [True]  # once per class; Shared does not warn
-        cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
-        assert cases["test_both"].requirements == ("REQ-1", "REQ-2")
-        assert cases["test_both"].level == "hil"
-        assert cases["test_own"].requirements == ("REQ-3",)
-        assert cases["test_shared"].requirements == ("REQ-2",)
-        assert cases["setUpClass"].requirements == ("REQ-1", "REQ-2")
-    finally:
-        globals().pop("BrokenBoth", None)
+def test_unittest_main_exits_4_on_a_multi_id_class(tmp_path):
+    (tmp_path / "test_both.py").write_text(
+        "import unittest\nfrom rules_requirements import rr\n"
+        "@rr.verifies('REQ-1')\nclass A:\n    pass\n"
+        "@rr.verifies('REQ-2')\nclass B:\n    pass\n"
+        "class T(A, B, unittest.TestCase):\n    def test_x(self):\n        pass\n"
+        "if __name__ == '__main__':\n    rr.unittest_main()\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, str(tmp_path / "test_both.py")],
+        env=_env(XML_OUTPUT_FILE=str(tmp_path / "x.xml")),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 4, proc.stderr
+    assert "T: inherited from A, B names REQ-1, REQ-2" in proc.stderr and "[RR-E101]" in proc.stderr
 
 
 def test_implements_decorator():
@@ -479,7 +477,7 @@ def test_wrap_libtest(tmp_path, monkeypatch):
     rc = wrap.main(["--target", "//r:t", "--level", "simulation", "--junit-xml", str(xml), "--", str(fake)])
     assert rc == 101
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
-    assert cases["ok_one"].requirements == ("REQ-1",) and cases["ok_one"].level == "sil"
+    assert cases["ok_one"].declared == ("REQ-1",) and cases["ok_one"].level == "sil"
     assert cases["bad"].status == "failed" and "assertion failed" in cases["bad"].message
     assert cases["bad"].level == "simulation"
 
@@ -507,7 +505,7 @@ def test_wrap_warns_on_a_whitespace_separated_id(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "tests::spaced names REQ-1, REQ-2; a test case verifies at most one requirement [RR-E101]" in err
     assert "tests::single" not in err
-    cases = {c.name: c.requirements for c in ingest.collect([str(tmp_path / "w.xml")]).cases}
+    cases = {c.name: c.declared for c in ingest.collect([str(tmp_path / "w.xml")]).cases}
     assert cases == {"spaced": ("REQ-1", "REQ-2"), "single": ("REQ-3",)}  # both written: quarantined
 
 
@@ -555,7 +553,7 @@ def test_wrap_attributes_a_crash_to_the_running_test(tmp_path, monkeypatch):
     assert wrap.main(["--junit-xml", str(xml), "--", str(fake)]) == 134
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
     assert cases["passes"].status == "passed"
-    assert cases["crashes"].status == "error" and cases["crashes"].requirements == ("REQ-2",)
+    assert cases["crashes"].status == "error" and cases["crashes"].declared == ("REQ-2",)
 
 
 def test_wrap_nonzero_exit_after_all_passed(tmp_path, monkeypatch):
@@ -592,13 +590,13 @@ def test_wrap_nocapture_and_spawned_threads(tmp_path, monkeypatch, capsys):
     assert wrap.main(["--junit-xml", str(xml), "--", str(fake)]) == 0
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
     assert set(cases) == {"flash_and_boot"} and cases["flash_and_boot"].status == "passed"
-    assert cases["flash_and_boot"].requirements == ("REQ-1",)
+    assert cases["flash_and_boot"].declared == ("REQ-1",)
     assert "tokio-runtime-worker" in capsys.readouterr().err
     # the same run exiting non-zero: the exit-status error declares no id (P8),
     # neither the traced ones nor the spawned thread's, which are dropped
     assert wrap.main(["--junit-xml", str(xml), "--", str(fake), "3"]) == 3
     (exit_case,) = [c for c in ingest.collect([str(xml)]).cases if c.name == "exit-status"]
-    assert exit_case.requirements == () and exit_case.properties.get("rr.scope") == "target"
+    assert exit_case.declared == () and exit_case.properties.get("rr.scope") == "target"
     assert "dropped" in capsys.readouterr().err
 
 
@@ -615,45 +613,26 @@ def _recorded(fn):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         fn()
-    return [w for w in caught if issubclass(w.category, MultipleRequirementsWarning)]
+    return [w for w in caught if issubclass(w.category, DeprecationWarning)]
 
 
-def test_rr_verifies_multi_id_is_deprecated_but_recorded():
-    def single():
-        @rr.verifies("REQ-1")
-        @rr.verifies("REQ-1", level="sil")  # the same id twice is still one requirement
-        def test_x():
-            pass
+def test_rr_verifies_names_one_id_or_fails_at_import():
+    @rr.verifies("REQ-1")
+    @rr.verifies("REQ-1", level="sil")  # the same id twice is still one requirement
+    def test_x():
+        pass
 
-        assert test_x.__rr__["ids"] == ["REQ-1", "REQ-1"]
-
-    assert _recorded(single) == []
-
-    def several():
-        @rr.verifies("REQ-1", "REQ-2")
-        def test_y():
-            pass
-
-        assert test_y.__rr__["ids"] == ["REQ-1", "REQ-2"]  # all recorded: attribution quarantines it
-
-    (w,) = _recorded(several)
-    assert "test_y" in str(w.message) and "REQ-1, REQ-2" in str(w.message) and "RR-E101" in str(w.message)
-    assert w.filename == __file__  # points at the decorated test
-
-    def comma():
-        rr.verifies("REQ-1, REQ-2")(lambda: None)
-
-    assert len(_recorded(comma)) == 1
-
-    def spaced():
-        @rr.verifies("REQ-1 REQ-2")
-        def test_s():
-            pass
-
-        assert test_s.__rr__["ids"] == ["REQ-1", "REQ-2"]  # whitespace separates ids from 0.3
-
-    (w,) = _recorded(spaced)
-    assert "names REQ-1, REQ-2" in str(w.message)
+    assert test_x.__rr__ == {"ids": ["REQ-1"], "level": "sil", "artifact": {}}
+    with pytest.raises(TypeError):
+        rr.verifies("REQ-1", "REQ-2")  # one positional id only
+    for several in ("REQ-1, REQ-2", "REQ-1 REQ-2", ["REQ-1", "REQ-2"]):
+        with pytest.raises(MultipleRequirementsError, match=r"rr.verifies names REQ-1, REQ-2; .* \[RR-E101\]"):
+            rr.verifies(several)
+    for bad in ("", "  ", ["REQ-1"]):
+        with pytest.raises(ValueError, match=r"RR-E10[14]"):
+            rr.verifies(bad)
+    with pytest.raises(TypeError):
+        rr.verifies(7)
 
     def stacked():
         @rr.verifies("REQ-2")
@@ -661,11 +640,9 @@ def test_rr_verifies_multi_id_is_deprecated_but_recorded():
         def test_z():
             pass
 
-        assert test_z.__rr__["ids"] == ["REQ-1", "REQ-2"]
-
-    (w,) = _recorded(stacked)
-    assert "stacked decorators" in str(w.message)
-    assert issubclass(MultipleRequirementsWarning, DeprecationWarning)
+    with pytest.raises(ValueError, match=r"^rr.verifies: .*test_z already verifies REQ-1 \[RR-E101\]$"):
+        stacked()
+    assert issubclass(MultipleRequirementsError, ValueError)
 
 
 def test_junit_writer_single_requirement(tmp_path):
@@ -689,35 +666,36 @@ def test_junit_writer_single_requirement(tmp_path):
     with pytest.raises(TypeError, match="not both"):
         w.add("bad", "REQ-1", requirements=["REQ-2"])
     assert len(w.cases) == 5
+    assert not hasattr(w.cases[0], "requirements")  # the 0.3 alias is gone
     path = tmp_path / "w.xml"
     w.write(str(path))
-    got = {c.name: c.requirements for c in ingest.collect([str(path)]).cases}
+    got = {c.name: c.declared for c in ingest.collect([str(path)]).cases}
     assert got == {"a": ("REQ-1",), "b": ("REQ-2",), "c": ("REQ-3",), "d": ("REQ-4",), "e": ()}
 
 
-def test_junit_writer_legacy_lists_warn_only_with_several_ids(tmp_path):
+def test_junit_writer_legacy_lists_of_one_warn_and_several_are_refused(tmp_path):
     w = junit_writer.JUnitWriter("bench", file="")
-    assert _recorded(lambda: w.add("zero", [])) == []
-    assert _recorded(lambda: w.add("one", ["REQ-1"])) == []
-    assert _recorded(lambda: w.add("kw", requirements=("REQ-1",))) == []
-    (warned,) = _recorded(lambda: w.add("two", ["REQ-1", "REQ-2"]))
-    assert warned.filename == __file__ and "'two' names REQ-1, REQ-2" in str(warned.message)
-    assert len(_recorded(lambda: w.add("kw2", requirements=["REQ-1", "REQ-2"]))) == 1
-    assert len(_recorded(lambda: w.add("comma", ["REQ-1, REQ-2"]))) == 1
-
-    def in_case():
-        with w.case("ctx", ["REQ-3", "REQ-4"]):
-            pass
-
-    (warned,) = _recorded(in_case)
-    assert warned.filename == __file__
+    (warned,) = _recorded(lambda: w.add("zero", []))
+    assert "empty requirement list" in str(warned.message)
+    (warned,) = _recorded(lambda: w.add("one", ["REQ-1"]))
+    assert warned.filename == __file__ and "pass the ONE id as a string" in str(warned.message)
+    assert len(_recorded(lambda: w.add("kw", requirements=("REQ-1",)))) == 1
+    for name, kw in (
+        ("two", {"requirement": ["REQ-1", "REQ-2"]}),
+        ("kw2", {"requirements": ["REQ-1", "REQ-2"]}),
+        ("comma", {"requirement": ["REQ-1, REQ-2"]}),
+    ):
+        with pytest.raises(
+            MultipleRequirementsError, match=rf"^rr: JUnitWriter case '{name}' names REQ-1, REQ-2; .*\[RR-E101\]$"
+        ):
+            w.add(name, **kw)
+    with pytest.raises(MultipleRequirementsError, match="RR-E101"), w.case("ctx", ["REQ-3", "REQ-4"]):
+        pass
+    assert [c.name for c in w.cases] == ["zero", "one", "kw"]  # nothing recorded for the refused ones
     path = tmp_path / "legacy.xml"
     w.write(str(path))
-    got = {c.name: c.requirements for c in ingest.collect([str(path)]).cases}
-    # every id is still written, exactly as before
-    assert got["two"] == ("REQ-1", "REQ-2") and got["ctx"] == ("REQ-3", "REQ-4") and got["comma"] == ("REQ-1", "REQ-2")
-    assert '<property name="requirement" value="REQ-1, REQ-2" />' in path.read_text()
-    assert w.cases[3].requirement == "REQ-1"  # the first id of a deprecated multi-id case
+    got = {c.name: c.declared for c in ingest.collect([str(path)]).cases}
+    assert got == {"zero": (), "one": ("REQ-1",), "kw": ("REQ-1",)}
 
 
 def test_junit_writer_records_the_source_file(tmp_path, monkeypatch):
@@ -760,13 +738,13 @@ def test_junit_writer_not_reached(tmp_path):
         tags={"rename": "REQ-13"},
     )
     rename, cert = w.cases
-    assert (rename.status, rename.requirements, rename.classname) == (
+    assert (rename.status, rename.declared, rename.classname) == (
         "failed",
         ("REQ-13",),
         "hitl_e2e.websocket_checks",
     )
     assert rename.message == "not reached: websocket_checks failed: OSError: reset"
-    assert cert.requirements == () and cert.level == "hitl"
+    assert cert.declared == () and cert.level == "hitl"
     with pytest.raises(ValueError, match="RR-E101"):
         w.not_reached(["x"], "r", tags={"x": ["REQ-1", "REQ-2"]})
     with pytest.raises(ValueError, match="RR-E104"):
@@ -845,12 +823,12 @@ def test_wrap_junit_format(tmp_path, monkeypatch):
 
     rc, cases = run("pass", 0)
     assert rc == 0 and set(cases) == {"TestA", "TestB"}
-    assert cases["TestA"].requirements == ("REQ-1",) and cases["TestA"].level == ""
+    assert cases["TestA"].declared == ("REQ-1",) and cases["TestA"].level == ""
     assert xml.read_bytes() == (tmp_path / "results" / "junit.xml").read_bytes()  # copied verbatim
 
     rc, cases = run("pass", 3)  # every case passed, yet the runner failed: the exit taint
     assert rc == 3 and cases["exit-status"].status == "error"
-    assert cases["exit-status"].requirements == ()  # no ids: target-scope taint (P8)
+    assert cases["exit-status"].declared == ()  # no ids: target-scope taint (P8)
     assert cases["exit-status"].properties.get("rr.scope") == "target"
     assert "exited with 3" in cases["exit-status"].message
 
@@ -888,11 +866,11 @@ def test_junit_writer_warnings_point_at_the_callers_line():
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         add_line = sys._getframe().f_lineno + 1
-        w.add("two", ["REQ-1", "REQ-2"])
+        w.add("one", ["REQ-1"])
         case_line = sys._getframe().f_lineno + 1
-        with w.case("ctx", ["REQ-3", "REQ-4"]):
+        with w.case("ctx", ["REQ-3"]):
             pass
-    added, cased = (w for w in caught if issubclass(w.category, MultipleRequirementsWarning))
+    added, cased = (w for w in caught if issubclass(w.category, DeprecationWarning))
     assert (added.filename, added.lineno) == (__file__, add_line)
     assert (cased.filename, cased.lineno) == (__file__, case_line)
 
@@ -904,31 +882,33 @@ def test_junit_writer_warning_shows_at_a_scripts_top_level(tmp_path):
     script.write_text(
         "from rules_requirements.hooks.junit_writer import JUnitWriter\n"
         "w = JUnitWriter('bench', file='')\n"
-        "w.add('a', ['REQ-1', 'REQ-2'])\n"
-        "with w.case('b', ['REQ-3', 'REQ-4']):\n"
+        "w.add('a', ['REQ-1'])\n"
+        "with w.case('b', ['REQ-3']):\n"
         "    pass\n"
+        "w.add('c', ['REQ-1', 'REQ-2'])\n"
     )
     env = _env()
     env.pop("PYTHONWARNINGS", None)
     proc = subprocess.run([sys.executable, str(script)], env=env, capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
-    assert "harness.py:3: MultipleRequirementsWarning" in proc.stderr, proc.stderr
-    assert "harness.py:4: MultipleRequirementsWarning" in proc.stderr, proc.stderr
+    assert proc.returncode == 1, proc.stderr  # the multi-id list on line 6
+    assert "harness.py:3: DeprecationWarning" in proc.stderr, proc.stderr
+    assert "harness.py:4: DeprecationWarning" in proc.stderr, proc.stderr
+    assert "MultipleRequirementsError: rr: JUnitWriter case 'c' names REQ-1, REQ-2" in proc.stderr, proc.stderr
 
 
 def test_junit_writer_legacy_form_accepts_any_iterable(tmp_path):
     w = junit_writer.JUnitWriter("bench", file="")
     # one id in a list: a plain DeprecationWarning, not a multi-id one
     for name, value in (("set", {"REQ-1"}), ("gen", (r for r in ["REQ-2"])), ("keys", {"REQ-3": 1}.keys())):
-        with pytest.warns(DeprecationWarning, match="pass the ONE id as a string") as caught:
+        with pytest.warns(DeprecationWarning, match="pass the ONE id as a string"):
             w.add(name, value)
-        assert not any(issubclass(c.category, MultipleRequirementsWarning) for c in caught)
-    assert len(_recorded(lambda: w.add("several", (r for r in ["REQ-4", "REQ-5"])))) == 1
+    with pytest.raises(MultipleRequirementsError):
+        w.add("several", (r for r in ["REQ-4", "REQ-5"]))
     with pytest.warns(DeprecationWarning, match="empty requirement list"):
         w.add("none", [])
     with pytest.raises(TypeError):
         w.add("bad", 7)
-    assert [c.requirements for c in w.cases] == [("REQ-1",), ("REQ-2",), ("REQ-3",), ("REQ-4", "REQ-5"), ()]
+    assert [c.declared for c in w.cases] == [("REQ-1",), ("REQ-2",), ("REQ-3",), ()]
 
 
 _APPENDER = r"""
@@ -1112,19 +1092,22 @@ def _run_pytest(tmp_path, *args):
     return proc, proc.stdout + proc.stderr, {c.name: c for c in ingest.collect([str(xml)]).cases}
 
 
-def test_pytest_multi_id_marker_escalated_fails_only_its_test(tmp_path):
+def test_pytest_multi_id_marker_fails_collection_however_warnings_are_filtered(tmp_path):
     (tmp_path / "test_multi.py").write_text(
         "import pytest\n@pytest.mark.rr('REQ-1', 'REQ-2')\ndef test_multi():\n    pass\n"
     )
     (tmp_path / "test_other.py").write_text("def test_other():\n    pass\n")
-    proc, out, cases = _run_pytest(tmp_path, "-W", "error::DeprecationWarning")
-    assert "INTERNALERROR>" not in out and proc.returncode == 1, (proc.returncode, out)
-    assert cases["test_other"].status == "passed"
-    assert cases["test_multi"].status == "error" and "RR-E101" in cases["test_multi"].message
-    assert cases["test_multi"].requirements == ("REQ-1", "REQ-2")  # still recorded
+    for args in ((), ("-W", "error::DeprecationWarning"), ("-W", "ignore::DeprecationWarning")):
+        proc, out, cases = _run_pytest(tmp_path, *args)
+        assert "INTERNALERROR>" not in out and proc.returncode == 4, (proc.returncode, out)
+        assert "rr: test_multi.py::test_multi: marker names REQ-1, REQ-2" + _E101 in proc.stderr, out
+        assert cases == {}  # no test ran, not even the other file's
 
 
-def test_pytest_multi_id_marker_warns_once_per_declaration_at_its_line(tmp_path):
+_E101 = "; a test case verifies at most one requirement [RR-E101]"
+
+
+def test_pytest_multi_id_marker_is_reported_once_per_declaration(tmp_path):
     (tmp_path / "test_param.py").write_text(
         "import pytest\n"
         "\n"
@@ -1134,10 +1117,9 @@ def test_pytest_multi_id_marker_warns_once_per_declaration_at_its_line(tmp_path)
         "    pass\n"
     )
     proc, out, cases = _run_pytest(tmp_path, "-rN")
-    assert proc.returncode == 0, out
+    assert proc.returncode == 4, out
     assert out.count("test_param.py::test_c: marker names REQ-1, REQ-2") == 1, out
-    assert "test_param.py:3: MultipleRequirementsWarning" in out, out  # the marker's line
-    assert {c.requirements for c in cases.values()} == {("REQ-1", "REQ-2")} and len(cases) == 3
+    assert cases == {}
 
 
 _MULTI_ID_DECLARATIONS = {
@@ -1149,46 +1131,27 @@ _MULTI_ID_DECLARATIONS = {
     "    def test_d(self):\n        pass\n    def test_e(self):\n        pass\n",
 }
 
-# Counts the warning records themselves: pytest's summary groups identical
-# messages, so counting the summary's text cannot tell one record from seven.
-_RECORD_WARNINGS = """
-def pytest_warning_recorded(warning_message, when, nodeid, location):
-    if warning_message.category.__name__ == "MultipleRequirementsWarning":
-        with open(__file__ + ".records", "a") as fh:
-            fh.write(f"{nodeid}\\n")
-"""
 
-
-def test_pytest_multi_id_warning_records_once_per_declaration(tmp_path):
+def test_pytest_every_multi_id_declaration_is_reported_at_once(tmp_path):
     for name, text in _MULTI_ID_DECLARATIONS.items():
         (tmp_path / name).write_text(text)
-    (tmp_path / "conftest.py").write_text(_RECORD_WARNINGS)
     proc, out, cases = _run_pytest(tmp_path)
-    assert proc.returncode == 0, out
-    records = (tmp_path / "conftest.py.records").read_text().splitlines()
-    assert sorted(records) == ["test_cls.py::TestK::test_d", "test_mod.py::test_a", "test_par.py::test_c[1]"], out
-    assert len(cases) == 7 and all(c.status == "passed" for c in cases.values())
-
-
-def test_pytest_multi_id_warning_escalated_errors_one_test_per_declaration(tmp_path):
-    for name, text in _MULTI_ID_DECLARATIONS.items():
-        (tmp_path / name).write_text(text)
-    proc, out, cases = _run_pytest(tmp_path, "-W", "error::rules_requirements.hooks.ids.MultipleRequirementsWarning")
-    assert "INTERNALERROR>" not in out and proc.returncode == 1, out
-    errored = sorted(name for name, c in cases.items() if c.status == "error")
-    assert errored == ["test_a", "test_c[1]", "test_d"], out  # the first test of each declaration only
-    assert all(c.status == "passed" for name, c in cases.items() if name not in errored)
+    assert proc.returncode == 4 and cases == {}, out
+    for line in (
+        "rr: test_cls.py::TestK: marker names REQ-5, REQ-6",
+        "rr: test_mod.py: marker names REQ-1, REQ-2",
+        "rr: test_par.py::test_c: marker names REQ-3, REQ-4",
+    ):
+        assert proc.stderr.count(line + _E101) == 1, proc.stderr
 
 
 def test_pytest_space_separated_marker_names_two_ids(tmp_path):
     # From 0.3 whitespace separates ids, as ingest splits a declared value:
-    # "REQ-1 REQ-2" is a multi-id declaration, warned about and recorded in
-    # full (attribution quarantines the case).
+    # "REQ-1 REQ-2" is a multi-id declaration, an error since 0.4.
     (tmp_path / "test_space.py").write_text("import pytest\n@pytest.mark.rr('REQ-1 REQ-2')\ndef test_s():\n    pass\n")
     proc, out, cases = _run_pytest(tmp_path)
-    assert proc.returncode == 0, out
-    assert cases["test_s"].declared == ("REQ-1", "REQ-2")
-    assert "marker names REQ-1, REQ-2" in out and "RR-E101" in out
+    assert proc.returncode == 4 and cases == {}, out
+    assert "test_space.py::test_s: marker names REQ-1, REQ-2" + _E101 in proc.stderr
 
 
 def _keys(xml):
@@ -1278,7 +1241,7 @@ def test_wrap_warns_on_a_case_naming_several_ids(tmp_path, monkeypatch, capsys):
     assert "rr wrap: warning: parse::a names REQ-5, REQ-6" in err and "[RR-E101]" in err
     assert "parse::b" not in err
     cases = {c.name: c for c in ingest.collect([str(xml)]).cases}
-    assert cases["a"].requirements == ("REQ-5", "REQ-6")
+    assert cases["a"].declared == ("REQ-5", "REQ-6")
 
 
 def _run_strict(tmp_path):
@@ -1298,7 +1261,7 @@ def _run_strict(tmp_path):
     return proc, cases
 
 
-def test_pytest_marker_and_rr_verifies_on_one_function_warn(tmp_path):
+def test_pytest_marker_and_rr_verifies_on_one_function_are_refused(tmp_path):
     """One scope, two declarations naming different ids: a multi-id case."""
     (tmp_path / "test_same.py").write_text(
         "import pytest, unittest\n"
@@ -1316,14 +1279,13 @@ def test_pytest_marker_and_rr_verifies_on_one_function_warn(tmp_path):
     )
     proc, cases = _run_strict(tmp_path)
     out = proc.stdout + proc.stderr
-    assert proc.returncode == 1, out
-    assert "test_same.py::test_same: marker and rr.verifies names REQ-A, REQ-B" in out
-    assert "test_same.py::TestK: marker and rr.verifies names REQ-D, REQ-E" in out
-    assert cases["test_same"].status == "error" and cases["test_agree"].status == "passed"
-    assert cases["test_k"].status == "error"
+    assert proc.returncode == 4 and cases == {}, out
+    assert "test_same.py::test_same: marker and rr.verifies names REQ-A, REQ-B" + _E101 in proc.stderr
+    assert "test_same.py::TestK: marker and rr.verifies names REQ-D, REQ-E" + _E101 in proc.stderr
+    assert "test_agree" not in out
 
 
-def test_pytest_param_mark_and_function_marker_do_not_warn(tmp_path):
+def test_pytest_param_mark_and_function_marker_are_two_scopes(tmp_path):
     """A pytest.param mark is nearer than the function's marker (0.3 keeps
     it alone): not a multi-id declaration. Several ids in one param mark are."""
     (tmp_path / "test_p.py").write_text(
@@ -1334,18 +1296,18 @@ def test_pytest_param_mark_and_function_marker_do_not_warn(tmp_path):
     )
     proc, cases = _run_strict(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert cases["test_params[2]"].requirements == ("REQ-3",)  # the param mark is nearest (P2)
+    assert cases["test_params[2]"].declared == ("REQ-3",)  # the param mark is nearest (P2)
     (tmp_path / "test_p.py").write_text(
         "import pytest\n"
         "@pytest.mark.parametrize('x', [1, pytest.param(2, marks=pytest.mark.rr('REQ-3', 'REQ-4'))])\n"
         "def test_params(x):\n    pass\n"
     )
     proc, cases = _run_strict(tmp_path)
-    assert proc.returncode == 1 and "test_params[2]: pytest.param marks names REQ-3, REQ-4" in proc.stdout
-    assert cases["test_params[1]"].status == "passed" and cases["test_params[2]"].status == "error"
+    assert proc.returncode == 4 and "test_params[2]: pytest.param marks names REQ-3, REQ-4" + _E101 in proc.stderr
+    assert cases == {}
 
 
-def test_rr_verifies_on_a_subclass_of_a_decorated_class_does_not_warn(tmp_path):
+def test_rr_verifies_on_a_subclass_of_a_decorated_class_is_one_id(tmp_path):
     (tmp_path / "test_inh.py").write_text(
         "import unittest\n"
         "from rules_requirements import rr\n"
@@ -1358,7 +1320,7 @@ def test_rr_verifies_on_a_subclass_of_a_decorated_class_does_not_warn(tmp_path):
     )
     proc, cases = _run_strict(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert cases["test_sub"].requirements == ("REQ-2",)  # the subclass's own declaration is nearest (P4)
+    assert cases["test_sub"].declared == ("REQ-2",)  # the subclass's own declaration is nearest (P4)
 
     def stacked_on_a_subclass():
         @rr.verifies("REQ-1")
@@ -1370,8 +1332,9 @@ def test_rr_verifies_on_a_subclass_of_a_decorated_class_does_not_warn(tmp_path):
         class Sub(Base):
             pass
 
-    (w,) = _recorded(stacked_on_a_subclass)  # its own two decorators are still one scope
-    assert "stacked decorators" in str(w.message) and "names REQ-2, REQ-3;" in str(w.message)
+    # its own two decorators are still one scope
+    with pytest.raises(ValueError, match=r"Sub already verifies REQ-2 \[RR-E101\]"):
+        stacked_on_a_subclass()
 
 
 def test_pytest_runner_pins_the_rootdir_to_the_runfiles_tree(tmp_path):
@@ -1414,7 +1377,7 @@ def test_junit_writer_empty_requirement_string_is_no_requirement(tmp_path):
         w.add("c", "  ")
         with w.case("d", ""):
             pass
-    assert [c.requirements for c in w.cases] == [(), (), (), ()]
+    assert [c.declared for c in w.cases] == [(), (), (), ()]
     with pytest.raises(ValueError, match="RR-E104"):
         w.add("e", "REQ-1, REQ-2")
     with pytest.raises(ValueError, match="RR-E104"):
@@ -1495,14 +1458,14 @@ def test_pytest_raw_requirement_property_is_dropped_and_fails_the_test(tmp_path)
     proc, out, cases = _run_pytest(tmp_path)
     assert proc.returncode == 1, out
     assert "[RR-E102]" in out and "@pytest.mark.rr" in out
-    assert cases["test_second_id"].status == "failed" and cases["test_second_id"].requirements == ("REQ-1",)
+    assert cases["test_second_id"].status == "failed" and cases["test_second_id"].declared == ("REQ-1",)
     assert "RR-E102" in cases["test_second_id"].message
-    assert cases["test_plural"].status == "failed" and cases["test_plural"].requirements == ()
-    assert cases["test_failing_anyway"].status == "failed" and cases["test_failing_anyway"].requirements == ()
+    assert cases["test_plural"].status == "failed" and cases["test_plural"].declared == ()
+    assert cases["test_failing_anyway"].status == "failed" and cases["test_failing_anyway"].declared == ()
     assert "its own failure" in cases["test_failing_anyway"].message
-    assert cases["test_in_teardown"].status == "error" and cases["test_in_teardown"].requirements == ()
+    assert cases["test_in_teardown"].status == "error" and cases["test_in_teardown"].declared == ()
     other = cases["test_other_properties"]
-    assert other.status == "passed" and other.requirements == ("REQ-7",) and other.properties["dut"] == "c6"
+    assert other.status == "passed" and other.declared == ("REQ-7",) and other.properties["dut"] == "c6"
     for name, ids in [
         ("test_list_entry", ("REQ-10",)),
         ("test_dict_entry", ()),
@@ -1511,7 +1474,7 @@ def test_pytest_raw_requirement_property_is_dropped_and_fails_the_test(tmp_path)
         ("test_xfail_raw", ("REQ-15",)),
         ("test_xpass_raw", ("REQ-17",)),
     ]:
-        assert (cases[name].status, cases[name].requirements) == ("failed", ids), name
+        assert (cases[name].status, cases[name].declared) == ("failed", ids), name
         assert "RR-E102" in cases[name].message, name
     bench = cases["test_iterator_other"]
     assert bench.status == "passed" and bench.properties["bench"] == "rig-2"
@@ -1569,7 +1532,7 @@ def test_pytest_nearest_scope_wins_over_class_and_module(tmp_path):
     )
     proc, out, cases = _run_pytest(tmp_path, "-W", "error::DeprecationWarning")
     assert proc.returncode == 0, out
-    got = {name: (c.requirements, c.level) for name, c in cases.items()}
+    got = {name: (c.declared, c.level) for name, c in cases.items()}
     assert got == {
         "test_class": (("REQ-2",), "sil"),
         "test_method": (("REQ-3",), "sil"),
@@ -1582,8 +1545,8 @@ def test_pytest_nearest_scope_wins_over_class_and_module(tmp_path):
 
 def test_pytest_sibling_base_classes_naming_different_ids_are_one_scope(tmp_path):
     """Bases that no nearer class overrides are ONE scope: two of them naming
-    different ids make the case multi-id (warned, every id recorded, so it is
-    quarantined), never resolved silently by MRO order."""
+    different ids make the case multi-id (a usage error, RR-E101), never
+    resolved silently by MRO order."""
     (tmp_path / "test_bases.py").write_text(
         "import pytest\n"
         "from rules_requirements import rr\n"
@@ -1609,24 +1572,25 @@ def test_pytest_sibling_base_classes_naming_different_ids_are_one_scope(tmp_path
         "class TestMixed(MixA, VB):\n"
         "    def test_m(self):\n        pass\n"
     )
-    proc, out, cases = _run_pytest(tmp_path, "-W", "error::DeprecationWarning")
-    got = {name: (c.status, c.requirements) for name, c in cases.items()}
-    assert got == {
-        "test_d": ("error", ("REQ-1", "REQ-2")),
-        "test_o": ("passed", ("REQ-7",)),
-        "test_s": ("passed", ("REQ-3",)),
-        "test_r": ("passed", ("REQ-4",)),
-        "test_v": ("error", ("REQ-5", "REQ-6")),
-        "test_m": ("error", ("REQ-1", "REQ-6")),
-    }, out
-    assert cases["test_s"].level == "hil"
-    assert "RR-E101" in cases["test_d"].message and "MixA" in cases["test_d"].message
-    assert "MixB" in cases["test_d"].message
-    proc, out, cases = _run_pytest(tmp_path)  # not escalated: warned once per class, every id recorded
-    assert proc.returncode == 0, out
-    assert out.count("TestDiamond: inherited from") == 1 and "TestVerified: inherited from" in out
+    proc, out, cases = _run_pytest(tmp_path)
+    assert proc.returncode == 4 and cases == {}, out
+    for line in (
+        "test_bases.py::TestDiamond: inherited from MixA, MixB names REQ-1, REQ-2",
+        "test_bases.py::TestVerified: inherited from VA, VB names REQ-5, REQ-6",
+        "test_bases.py::TestMixed: inherited from MixA, VB names REQ-1, REQ-6",
+    ):
+        assert proc.stderr.count(line + _E101) == 1, proc.stderr
     assert "TestShared" not in out and "TestRedundant" not in out and "TestOwn" not in out
-    assert cases["test_d"].requirements == ("REQ-1", "REQ-2")
+    # Without the ambiguous classes, the rest resolve to one id each.
+    text = (tmp_path / "test_bases.py").read_text()
+    (tmp_path / "test_bases.py").write_text(
+        text.split("class TestVerified")[0].replace("class TestDiamond", "class Diamond")
+    )
+    proc, out, cases = _run_pytest(tmp_path)
+    assert proc.returncode == 0, out
+    got = {name: (c.status, c.declared) for name, c in cases.items()}
+    assert got == {"test_o": ("passed", ("REQ-7",)), "test_s": ("passed", ("REQ-3",)), "test_r": ("passed", ("REQ-4",))}
+    assert cases["test_s"].level == "hil"
 
 
 def test_pytest_trace_of_gives_the_nearest_scope(tmp_path):
@@ -1640,7 +1604,6 @@ def test_pytest_trace_of_gives_the_nearest_scope(tmp_path):
     (tmp_path / "test_t.py").write_text(
         "import pytest\npytestmark = pytest.mark.rr('REQ-1')\n"
         "@pytest.mark.rr('REQ-2')\ndef test_a():\n    pass\n"
-        "@pytest.mark.rr('REQ-3', 'REQ-4')\ndef test_multi():\n    pass\n"
         "def test_b():\n    pass\n"
     )
     dump = tmp_path / "dump.json"
@@ -1655,7 +1618,7 @@ def test_pytest_trace_of_gives_the_nearest_scope(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     import json
 
-    assert json.loads(dump.read_text()) == {"test_a": ["REQ-2"], "test_multi": ["REQ-3", "REQ-4"], "test_b": ["REQ-1"]}
+    assert json.loads(dump.read_text()) == {"test_a": ["REQ-2"], "test_b": ["REQ-1"]}
 
 
 def test_unittest_method_declaration_beats_the_class(tmp_path):
@@ -1686,9 +1649,7 @@ def test_unittest_method_declaration_beats_the_class(tmp_path):
         suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in (Suite, Sub)])
         xml = tmp_path / "u.xml"
         rr_unittest.run(suite, str(xml), "near", verbosity=0)
-    got = {
-        (c.classname.rsplit(".", 1)[-1], c.name): (c.requirements, c.level) for c in ingest.collect([str(xml)]).cases
-    }
+    got = {(c.classname.rsplit(".", 1)[-1], c.name): (c.declared, c.level) for c in ingest.collect([str(xml)]).cases}
     assert got[("Suite", "test_method")] == (("REQ-2",), "hil")
     assert got[("Suite", "test_class")] == (("REQ-1",), "hil")
     assert got[("Suite", "test_subtests")] == (("REQ-3",), "hil")
@@ -1707,17 +1668,17 @@ def test_junit_writer_cases_are_read_only():
     w = junit_writer.JUnitWriter("bench", file="")
     w.add("a", "REQ-1")
     (case,) = w.cases
-    assert isinstance(w.cases, tuple) and case.requirement == "REQ-1" and case.requirements == ("REQ-1",)
+    assert isinstance(w.cases, tuple) and case.requirement == "REQ-1" and case.declared == ("REQ-1",)
     with pytest.raises(AttributeError):
         w.cases.append(case)  # type: ignore[attr-defined]
     with pytest.raises(AttributeError):
         w.cases = []  # type: ignore[misc]
     with pytest.raises(dataclasses.FrozenInstanceError):
-        case.requirements = []  # type: ignore[misc]
+        case.declared = []  # type: ignore[misc]
     with pytest.raises(dataclasses.FrozenInstanceError):
         case.declared = ("REQ-2",)  # type: ignore[misc]
     with pytest.raises(AttributeError):
-        case.requirements.clear()  # type: ignore[attr-defined]
+        case.declared.clear()  # type: ignore[attr-defined]
     with pytest.raises(TypeError):
         case.properties["rr.scope"] = "target"  # type: ignore[index]
     with pytest.raises(TypeError):
@@ -1766,7 +1727,7 @@ def test_rust_trace_lines_singular_and_list_forms(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_TMPDIR", str(tmp_path))
     xml = tmp_path / "r.xml"
     assert wrap.main(["--junit-xml", str(xml), "--", str(fake)]) == 0
-    got = {c.name: (c.requirements, c.level) for c in ingest.collect([str(xml)]).cases}
+    got = {c.name: (c.declared, c.level) for c in ingest.collect([str(xml)]).cases}
     assert got == {
         "one": (("REQ-1",), "sil"),
         "old": (("REQ-2",), ""),
@@ -1778,4 +1739,19 @@ def test_rust_trace_lines_singular_and_list_forms(tmp_path, monkeypatch):
 
     cases = parse_libtest("running 1 test\ntest t::one ... ok\n")
     merge_trace(cases, '{"test": "t::one", "requirement": "REQ-1"}\n["not", "a", "record"]\n')
-    assert [c.requirements for c in cases] == [("REQ-1",)]
+    assert [c.declared for c in cases] == [("REQ-1",)]
+
+
+def test_rr_verifies_two_ids_is_a_type_error_except_in_the_collection_check(monkeypatch):
+    monkeypatch.delenv("RR_COLLECT_DUMP", raising=False)
+    with pytest.raises(TypeError, match=r"takes one requirement id, got 2; .*\[RR-E101\]"):
+        rr.verifies("REQ-1", "REQ-2")
+    # rr migrate apply --stage tags reads a pre-0.4 tree: it must import, naming every id.
+    monkeypatch.setenv("RR_COLLECT_DUMP", "dump.json")
+
+    @rr.verifies("REQ-3")
+    @rr.verifies("REQ-1", "REQ-2", level="hil")
+    def test_old():
+        pass
+
+    assert test_old.__rr__["ids"] == ["REQ-1", "REQ-2", "REQ-3"] and test_old.__rr__["level"] == "hil"

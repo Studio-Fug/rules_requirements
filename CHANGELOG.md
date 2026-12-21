@@ -5,6 +5,38 @@ behaviour — is the [release notes](docs/release-notes.md) (published at
 <https://studio-fug.github.io/rules_requirements/release-notes.html>); where
 the two differ, the release notes are right and this file is the bug.
 
+## 0.4.0 (2026-12-21)
+
+Strict: multi-id authoring is impossible in every hook, `attribution: model`
+is the default, and the 0.3 deprecations are removed. A project that finished
+the migration guide (model mode, single-id tags, `{target, cases}` claims)
+bumps the pin and changes nothing else.
+[Details](docs/release-notes.md#040-2026-12-21) ·
+[upgrade guide](docs/guides/migrating-to-per-case.md).
+
+### Changed
+
+- `config.attribution` defaults to `model`; `hybrid` must be written and
+  warns `hybrid-mode` (a new configurable rule). `rr migrate apply --stage
+  model` still reads a model relying on 0.3's default as hybrid.
+- `bare-target-reference` and `multi-verifies-annotation` default to `error`.
+- A declaration naming two ids fails in every hook: pytest `UsageError` at
+  collection (exit 4); `@rr.verifies` `TypeError` / `ValueError` at import;
+  unittest sibling bases and `JUnitWriter` lists `MultipleRequirementsError`;
+  single-argument `RR_VERIFIES` and single-id `rr::verifies!` that fail the
+  test on a second id; a failing `rr_node_test` case. `RR_VERIFIES` outside a
+  running test fails (RR-E103). `rr::trace_line` takes one id.
+
+### Added
+
+- `MultipleRequirementsError`, `multiple_message()`, `multiple_error()`; a
+  failed case's `message` on its row of the JSON report's `cases`.
+
+### Removed
+
+- `TestCase.requirements`, `Evidence.for_id`, the report's per-entity
+  `evidence[]`, and the `untraced-failure` gap.
+
 ## 0.3.0 (2026-10-05)
 
 One owner per test case: a test case verifies at most one requirement, a set

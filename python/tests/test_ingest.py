@@ -5,7 +5,6 @@ import os
 import shutil
 import sys
 import unittest
-import warnings
 
 import pytest
 from conftest import junit, write
@@ -423,53 +422,24 @@ def test_libtest_nocapture_last_verdict_and_failure_list_win():
 # --- v0.3: ingest records declared ids, never owners -------------------------
 
 
-def test_declared_is_a_field_and_requirements_a_deprecated_alias():
+def test_declared_is_a_field_and_the_requirements_alias_is_gone():
     # Positional construction is unchanged: the fourth field was `requirements`.
     case = TestCase("n", "passed", "cls", ("R-1",), "unit", {}, "", 0.5, "r.xml", "//a:b", {"k": "v"})
     assert case.declared == ("R-1",)
-    with pytest.warns(DeprecationWarning, match="use TestCase.declared"):
-        assert case.requirements == ("R-1",)
-    with pytest.warns(DeprecationWarning, match="tags, not owners"):
+    # The 0.3 alias is gone (0.4): reading it, assigning it or passing it fails loudly.
+    with pytest.raises(AttributeError):
+        case.requirements  # noqa: B018
+    with pytest.raises(AttributeError, match=r"removed in 0\.4: assign TestCase\.declared"):
         case.requirements = ["R-2", "R-3"]
-    assert case.declared == ("R-2", "R-3")  # a list is stored as a tuple
-    with pytest.warns(DeprecationWarning):
-        legacy = TestCase("n", "passed", requirements=["R-4"])
+    assert case.declared == ("R-1",)
+    with pytest.raises(TypeError):
+        TestCase("n", "passed", requirements=["R-4"])
+    with pytest.raises(TypeError):
+        dataclasses.replace(case, requirements=["R-4"])
+    legacy = TestCase("n", "passed", declared=["R-4"])
     assert legacy.declared == ("R-4",)
-    # Both explicitly: two sets of ids for one case, refused (the alias may
-    # not silently drop an explicit declared id).
-    with pytest.raises(TypeError, match="not both"):
-        TestCase("n", "passed", declared=("R-1",), requirements=("R-2",))
-    with pytest.raises(TypeError, match="not both"):
-        TestCase("n", "passed", declared=["R-1"], requirements=["R-1"])
-    with pytest.raises(TypeError, match="not both"):  # an explicit empty declared= is still a second set
-        TestCase("n", "passed", declared=(), requirements=("R-2",))
-    # Another case's declared beside the alias: refused, not silently overridden
-    # (it used to read as replace()'s own declared, dropping R-1).
-    a = TestCase("x", "passed", declared=("R-1",))
-    with pytest.raises(TypeError, match="not both"):
-        TestCase("y", "passed", declared=a.declared, requirements=["R-2"])
-    with pytest.raises(TypeError, match="not both"):  # replace() with both given explicitly
-        dataclasses.replace(a, declared=("R-3",), requirements=["R-2"])
-    with pytest.warns(DeprecationWarning, match="use TestCase.declared"):
-        replaced = dataclasses.replace(legacy, requirements=("R-6", "R-7"))
-    assert replaced.declared == ("R-6", "R-7") and legacy.declared == ("R-4",)
-    # replace() of a case declaring another id: the alias replaces it (0.2 semantics).
     tagged = TestCase("n", "passed", declared=("R-1",))
-    with pytest.warns(DeprecationWarning):
-        assert dataclasses.replace(tagged, requirements=["R-9"]).declared == ("R-9",)
-
-    # Only dataclasses' own replace() may pass a case's declared beside the
-    # alias: a user function that looks like it (named replace / _replace,
-    # holding the source case as a local obj / self) is two sets of ids.
-    def replace(obj, ids):
-        return TestCase(obj.name, obj.status, declared=obj.declared, requirements=ids)
-
-    def _replace(self, ids):
-        return TestCase(self.name, self.status, declared=self.declared, requirements=ids)
-
-    for lookalike in (replace, _replace):
-        with pytest.raises(TypeError, match="not both"):
-            lookalike(tagged, ["R-9"])
+    assert dataclasses.replace(tagged, declared=["R-9"]).declared == ("R-9",)
     # declared stays a plain tuple to every reader, copy and pickle included.
     import copy
     import pickle
@@ -565,26 +535,22 @@ def test_junit_declared_ids(tmp_path, testcase, declared):
     "build",
     [
         lambda: TestCase("t", "passed", declared=["PR-1, PR-2"]),
-        lambda: TestCase("t", "passed", requirements="PR-1 PR-2"),
         lambda: TestCase("t", "passed", declared="PR-1,PR-2"),
         lambda: TestCase("t", "passed", declared=["PR-1", " PR-2 ", "PR-1"]),
     ],
-    ids=["comma-in-element", "alias-string", "string", "padded-duplicate"],
+    ids=["comma-in-element", "string", "padded-duplicate"],
 )
 def test_hand_built_ids_are_normalized(build):
     """However a third-party ingestor or hand-built Evidence spells two ids,
     the case declares two (a multi-tag downstream), never one odd id."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)  # the requirements= alias
-        case = build()
+    case = build()
     assert case.declared == ("PR-1", "PR-2") and declared_of(case) == ("PR-1", "PR-2")
 
 
 def test_assigned_ids_are_normalized_too():
     case = TestCase("t", "passed", declared=[" PR-1 "])
     assert case.declared == ("PR-1",)
-    with pytest.warns(DeprecationWarning):
-        case.requirements = ["PR-1,PR-2"]
+    case.declared = ["PR-1,PR-2"]
     assert case.declared == ("PR-1", "PR-2")
     case.declared = ["PR-3 PR-4", ""]  # a direct assignment, as an ingestor might do
     assert case.declared == ("PR-3", "PR-4")
@@ -898,8 +864,8 @@ def test_producer_junit_writer_and_checkplan(tmp_path):
             pass
         with plan.step("websocket_checks"):
             raise RuntimeError("DUT rebooted")  # a device failure
-    with pytest.warns(DeprecationWarning):
-        report.add("legacy_two_ids", ["REQ-1", "REQ-2"])  # the deprecated list form
+    with pytest.raises(ValueError, match="RR-E101"):
+        report.add("legacy_two_ids", ["REQ-1", "REQ-2"])  # the 0.2 list form naming two: refused (0.4)
     xml = tmp_path / "e2e.xml"
     report.write(str(xml))
     rows = _rows(_testlogs(tmp_path, "//pi/hitl/harness:e2e_netstack", xml))
@@ -910,8 +876,7 @@ def test_producer_junit_writer_and_checkplan(tmp_path):
     rename = rows[t + "hitl_e2e.websocket_checks::rename"]
     assert rename.status == "failed" and rename.declared == ("REQ-35",)  # "not reached": its own one id
     assert rows[t + "hitl_e2e.websocket_checks::ws_connect"].declared == ()
-    # A list of two ids is written, and read as two declared ids: a multi-tag case.
-    assert rows[t + "hitl_e2e::legacy_two_ids"].declared == ("REQ-1", "REQ-2")
+    assert t + "hitl_e2e::legacy_two_ids" not in rows
 
 
 def test_producer_pytest_plugin(tmp_path):
@@ -920,8 +885,6 @@ def test_producer_pytest_plugin(tmp_path):
         "@pytest.mark.rr('REQ-2', level='sil')\n"
         "@pytest.mark.parametrize('x', ['a', 'b'])\n"
         "def test_x(x):\n    pass\n"
-        "@pytest.mark.rr('REQ-3', 'REQ-4')\n"
-        "def test_two():\n    pass\n"
         "def test_untagged():\n    pass\n"
     )
     proc, out, _ = _run_pytest(tmp_path)
@@ -929,7 +892,6 @@ def test_producer_pytest_plugin(tmp_path):
     rows = _rows(_testlogs(tmp_path, "//pkg:mod_test", tmp_path / "out.xml"))
     assert rows["//pkg:mod_test#test_mod::test_x[a]"].declared == ("REQ-2",)
     assert rows["//pkg:mod_test#test_mod::test_x[b]"].level == "sil"
-    assert rows["//pkg:mod_test#test_mod::test_two"].declared == ("REQ-3", "REQ-4")  # multi-tag
     assert rows["//pkg:mod_test#test_mod::test_untagged"].declared == ()
 
 

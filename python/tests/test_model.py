@@ -200,6 +200,7 @@ def test_notes_and_verified_by(tmp_path):
         tmp_path,
         "m.yaml",
         """
+        config: {rules: {bare-target-reference: warning}}  # the 0.2 forms, on purpose
         user_needs: [{id: UN-1, title: A, notes: ["plain note", {text: gap here, kind: gap, author: bot, created: 2026-01-01}]}]
         requirements:
           - id: REQ-1

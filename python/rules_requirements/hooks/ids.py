@@ -3,11 +3,11 @@
 
 A test case counts toward at most one requirement. The hooks only ever
 *declare* ids: which requirement a case verifies is decided by attribution
-alone, never by a hook. Hooks that still accept several ids per case (the
-pre-0.2 list forms) keep recording all of them in 0.3, with a
-:class:`MultipleRequirementsWarning`; the evidence then names several ids, so
-attribution quarantines the case and it counts for none of them. The
-single-id APIs reject anything that is not exactly one well-formed id.
+alone, never by a hook. Since 0.4 no hook accepts several ids for one case:
+a declaration naming two is a collection, import or compile error
+(:class:`MultipleRequirementsError`, RR-E101). Evidence from elsewhere that
+still names several ids (an older producer, a hand-written report) is
+quarantined by attribution and counts for none of them.
 
 Error codes printed by the hooks:
 
@@ -35,13 +35,21 @@ E_MALFORMED = "RR-E104"
 _SEPARATORS = re.compile(r"[,\s]+")  # what separates ids, so what makes a string not ONE id
 
 
-class MultipleRequirementsWarning(DeprecationWarning):
-    """A test case declares more than one requirement id (deprecated since 0.2).
+class MultipleRequirementsError(ValueError):
+    """RR-E101: a declaration names more than one requirement id for one test case.
 
-    The ids are still all recorded, and attribution quarantines the case (from
-    0.3): it verifies none of them, and every requirement it names reads
-    INVALID. Filter on this class to silence or
-    escalate the deprecation, e.g. ``-W error::rules_requirements.hooks.ids.MultipleRequirementsWarning``.
+    Raised by the hooks since 0.4, where 0.2 and 0.3 warned with
+    :class:`MultipleRequirementsWarning` and recorded every id.
+    """
+
+
+class MultipleRequirementsWarning(DeprecationWarning):
+    """A test case's evidence names more than one requirement id.
+
+    No hook raises it since 0.4 (they raise :class:`MultipleRequirementsError`
+    instead); ``rr wrap`` still prints its text for a Rust trace naming
+    several ids. The class is kept so warning filters that name it keep
+    resolving.
     """
 
 
@@ -67,7 +75,7 @@ def inherited_ids(cls: Any, own_ids: Callable[[Any], list[str]]) -> list[tuple[A
     wins. A class that declares none gets those of every direct base, each
     resolved the same way, so two bases that no nearer class overrides form a
     single scope: if they name different ids the class names both (a
-    multi-id declaration, quarantined downstream), and never just the first
+    multi-id declaration, an RR-E101 error), and never just the first
     one in the MRO. A class reached along several paths (a diamond) counts
     once, and a class that is a base of another contributing class is
     overridden by it (``class C(Sub, Base)`` with ``Sub(Base)``: ``Sub``'s).
@@ -122,18 +130,26 @@ def check_id(value: Any, where: str = "requirement") -> str:
     return value
 
 
+def multiple_message(subject: str, ids: list[str]) -> str:
+    """``rr: <subject> names A, B; a test case verifies at most one requirement [RR-E101]``."""
+    return f"rr: {subject} names {', '.join(ids)}; a test case verifies at most one requirement [{E_MULTIPLE}]"
+
+
+def multiple_error(subject: str, ids: list[str]) -> MultipleRequirementsError:
+    """The error for ``subject`` declaring several ``ids`` for one test case."""
+    return MultipleRequirementsError(multiple_message(subject, ids))
+
+
 def multiple_warning(subject: str, ids: list[str]) -> MultipleRequirementsWarning:
-    """The warning for ``subject`` declaring several ``ids`` for one test case."""
+    """The warning for evidence of ``subject`` that names several ``ids``."""
     return MultipleRequirementsWarning(
-        f"rr: {subject} names {', '.join(ids)}; a test case verifies at most one requirement "
-        f"[{E_MULTIPLE}]. Multi-id declarations are deprecated: every id is still recorded, so the case is "
-        "quarantined and counts for none of them (each reads INVALID), and 0.4 rejects it. "
-        "Split the test, or keep one id."
+        multiple_message(subject, ids) + ". The case is quarantined and counts for none of them "
+        "(each reads INVALID). Split the test, or keep one id."
     )
 
 
 def warn_multiple(subject: str, ids: list[str], stacklevel: int = 2) -> None:
-    """Warn that ``subject`` declares several ``ids`` for one test case.
+    """Warn that evidence of ``subject`` names several ``ids`` for one test case.
 
     ``stacklevel`` is as for :func:`warnings.warn` called by the caller of
     ``warn_multiple`` (2: the caller's caller).

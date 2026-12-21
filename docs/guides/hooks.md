@@ -11,13 +11,11 @@ framework, and lets anything that can write JUnit take part ({doc}`evidence`).
 A test case verifies **at most one** requirement; a set of test cases may
 verify one requirement. Declare one id per test case. A hook only *declares*
 the id; which requirement a case verifies is decided by attribution, never by a
-hook. The older multi-id forms (`@pytest.mark.rr("REQ-1", "REQ-2")`,
-`@rr.verifies("REQ-1", "REQ-2")`, a list passed to `JUnitWriter`) still record
-every id in 0.3, but are deprecated and warn with `MultipleRequirementsWarning`;
-the case is then quarantined and counts for none of them — see
-[Deprecated: several ids per test case](#multi-id-deprecation).
+hook. Since 0.4 no hook accepts several ids for one case: a marker, decorator,
+call or diagnostic naming two is a collection, import, compile or test error —
+see [Several ids per test case](#multi-id-deprecation).
 
-With `config.attribution: model` the model's `verified_by` claims decide which
+With `config.attribution: model` (the default) the model's `verified_by` claims decide which
 requirement a case verifies, and the id a hook writes is only a cross-check
 (`tag-mismatch` when it disagrees, `unclaimed-tag` on a case no claim
 selects); a test the model claims needs no hook call at all. See
@@ -88,9 +86,9 @@ def test_parses_units(): ...
 
 - The positional argument is the id. Several ids — several arguments, a
   comma- or whitespace-separated string, a list, or several markers at one
-  scope naming different ids — are deprecated: every id is still recorded (so
-  the case is quarantined), and the plugin warns once per declaring test (all
-  its parameters), class or module ([details](#multi-id-deprecation)).
+  scope naming different ids — are a usage error at collection (RR-E101):
+  pytest exits 4 and runs nothing, naming each declaring test, class or
+  module once ([details](#multi-id-deprecation)).
 - `level=` names the level the test provides; `artifact=` a mapping of artifact
   identity keys.
 - **The nearest scope wins.** Only the nearest scope that names an id is
@@ -104,7 +102,7 @@ def test_parses_units(): ...
 - **Sibling base classes are one scope.** A class that declares no id gets
   the ids of every base class that no nearer class overrides, together:
   `class TestD(MixA, MixB)` with `MixA` naming `REQ-1` and `MixB` naming
-  `REQ-2` records both, warns (RR-E101), and is quarantined. It is never
+  `REQ-2` is a usage error (RR-E101), as above. It is never
   resolved by MRO order. A base reached along two paths (a diamond) counts
   once, and a base that another contributing base subclasses is overridden
   by it.
@@ -163,13 +161,13 @@ or class. The nearest declaration wins: a method's decorator replaces its
 class's, and a subclass's replaces its base class's (a level or artifact key
 the nearer declaration does not set is still inherited). As under pytest,
 sibling base classes that no nearer class overrides are one scope: two naming
-different ids record both, so the case is quarantined, with a warning at the
-class definition when its first test starts. A `setUpClass` /
+different ids are an error (`MultipleRequirementsError`, RR-E101) before any
+test runs (`rr.unittest_main()` prints it and exits 4). A `setUpClass` /
 `setUpModule` error and a failing subtest carry the same single id as their
-test, and every case records `rr.file`. Extra ids, or stacked decorators
-naming different ids, are deprecated: every id is still recorded (so the case
-is quarantined), with a warning at the decorated definition
-([details](#multi-id-deprecation)).
+test, and every case records `rr.file`. A second positional id is a
+`TypeError`, and one string naming several ids, or a stacked decorator naming
+a different id, a `ValueError` (RR-E101), when the module is imported
+([details](#multi-id-deprecation)); stacking the same id again is allowed.
 `rr.unittest_main()` replaces `unittest.main()`: it runs the module's tests and
 writes JUnit to `$XML_OUTPUT_FILE`, so a plain Bazel `py_test` with
 `@rules_requirements//python` in its `deps` needs nothing else. Outside Bazel, pass `--junit-xml`:
@@ -207,13 +205,14 @@ googletest writes JUnit to `$XML_OUTPUT_FILE` under
 with `--gtest_output=xml:results.xml`.
 
 The id is recorded as the test's `requirement` property (0.2 wrote
-`requirements`; both are read). Call it once, with one id: several ids, or
-several calls naming different ids, are deprecated — `RecordProperty` keeps one
-value per key, so they are recorded as one comma list, which is quarantined.
-`RR_VERIFIES` in `SetUpTestSuite`, an `Environment` or `main` is still recorded
-on the suite, but no test case inherits a suite-level requirement. The helpers
-are also available as functions — `rules_requirements::Verifies({...})`,
-`Level(...)`, `Artifact(key, value)`.
+`requirements`; both are read). `RR_VERIFIES` takes one argument, so two do
+not compile. At run time the test fails (`ADD_FAILURE`) and nothing more is
+recorded when the argument names several ids (`"A, B"`, RR-E101), when the
+test already verifies a different id (RR-E101), when it is empty (RR-E104),
+or when no test is running — `SetUpTestSuite`, an `Environment` or `main`
+(RR-E103; a suite-level requirement verifies nothing). Calling it again with
+the same id does nothing. The helpers are also available as functions —
+`rules_requirements::Verifies(id)`, `Level(...)`, `Artifact(key, value)`.
 
 (rr-case-h)=
 ## Plain-assert C++: `rr_case.h`
@@ -374,9 +373,12 @@ rules_requirements = { git = "https://github.com/Studio-Fug/rules_requirements" 
 libtest has no stable machine-readable output, so the macro records traces out
 of band: each call appends one JSON line — the test's name, taken from the
 thread libtest runs it on, plus the id (`"requirement":"REQ-1"`) and level — to
-the file named by `$RR_TRACE_FILE`. A deprecated call naming several ids writes
-0.2's list form (`"requirements":[...]`, still read), and two calls naming
-different ids write two lines: either way the case is quarantined. Without that variable the macro does nothing, so plain
+the file named by `$RR_TRACE_FILE`. The macro has two forms, `verifies!(id)`
+and `verifies!(id; level = l)`, so two ids do not compile; an id string
+naming several (`"A, B"`), or a second call in one test naming a different
+id, panics (RR-E101), which fails the test, and a repeated id is written
+once. (`rr wrap` still reads 0.2's list form, `"requirements":[...]`, which
+is quarantined.) Without that variable the macro does nothing, so plain
 `cargo test` is unaffected. The wrapper sets the variable, runs the tests,
 parses libtest's standard output and writes JUnit with the traces attached:
 
@@ -467,8 +469,8 @@ diagnostic: the id must be one id — no comma, no whitespace (`RR-E104`) — an
 test that already verifies one requirement cannot claim a second
 (`RR-E101`); either mistake throws inside the test, which then fails. A test
 case verifies at most one requirement: if raw diagnostics name several ids
-anyway, every one is written (never a silent pick) and the test log carries an
-`RR-E101` warning.
+anyway, the case is written as failed with an `RR-E101` message and no
+`requirement` property (never a silent pick), and the target fails.
 
 **Failures outside any test** are recorded as `error` cases with the property
 `rr.scope=target` — they belong to the whole target, not to a test:
@@ -542,13 +544,13 @@ finally:
   `failed`, `error` or `skipped`.
 - `requirement` is **one** id, or `None`. A string that is not one id — a comma
   or whitespace inside it, or empty — raises `ValueError` (RR-E104). The
-  pre-0.2 list form (`report.case("x", ["REQ-13", "REQ-21"])`, or the
-  `requirements=` keyword) still records every id it holds, verbatim, with a
-  `DeprecationWarning` (a `MultipleRequirementsWarning` when it names more than
-  one: the case is then quarantined).
+  pre-0.2 list form (`report.case("x", ["REQ-13"])`, or the `requirements=`
+  keyword) naming one id (or none) still records it, with a
+  `DeprecationWarning`; naming more than one it raises
+  `MultipleRequirementsError` (a `ValueError`, RR-E101) and records nothing.
 - `cases` is a read-only tuple of frozen cases (`case.requirement`, and
-  `case.requirements`, a read-only alias of the declared ids): a case cannot
-  be removed or re-attributed once recorded. Record another case instead.
+  `case.declared`, the declared ids): a case cannot be removed or
+  re-attributed once recorded. Record another case instead.
 - `not_reached(names, reason, classname="", *, tags=None)` records planned cases
   a device failure kept from running, each as its own failed case
   `not reached: <reason>`; `tags` maps a name to the one id it verifies.
@@ -732,42 +734,41 @@ replaced by one synthetic passed case, as for a libtest binary that printed
 nothing, so the run still leaves evidence.
 
 (multi-id-deprecation)=
-## Deprecated: several ids per test case
+## Several ids per test case
 
-A test case verifies at most one requirement. In 0.3 every hook still accepts
-the older multi-id forms and records every id, but warns:
-the Python hooks with
-{py:class}`~rules_requirements.hooks.ids.MultipleRequirementsWarning` (a
-`DeprecationWarning`), the others with an RR-E101 line on stderr:
+A test case verifies at most one requirement. Since 0.4 every hook refuses a
+declaration naming several ids, as early as it can (0.2 and 0.3 recorded
+every id with a warning, and 0.3 quarantined the case):
 
-| Hook | Deprecated form | Warns |
-| ---- | --------------- | ----- |
-| pytest | a marker with several ids, several markers at one scope naming different ids, a marker and `@rr.verifies` on the same function or class naming different ids, sibling base classes naming different ids, or a `pytest.param` mark with several ids | once per declaring test (all its parameters), class or module, at the marker's line, when the first test it applies to sets up; listed in pytest's warnings summary |
-| unittest | `@rr.verifies("A", "B")`, `"A, B"`, or stacked decorators naming different ids; sibling base classes naming different ids | at the decorated definition; for sibling bases, at the class definition when its first test starts (escalated to an error, printed to stderr, so the run goes on) |
-| `JUnitWriter` | a list, tuple or other iterable naming several ids, positionally or as `requirements=` | at the `add` / `case` call |
-| googletest | `RR_VERIFIES("A", "B")`, `RR_VERIFIES("A B")` or `"A,B"`, or several `RR_VERIFIES` calls in one test naming different ids | on stderr (in the test log), when the test gains its second id |
-| Rust | `rr::verifies!("A", "B")`, `rr::verifies!("A B")` or `"A,B"`, or several calls in one test naming different ids | `rr wrap` / `rr_rust_test`, on stderr, once per test |
+| Hook | Refused form | Fails |
+| ---- | ------------ | ----- |
+| pytest | a marker with several ids, several markers at one scope naming different ids, a marker and `@rr.verifies` on the same function or class naming different ids, sibling base classes naming different ids, or a `pytest.param` mark with several ids | collection: `pytest.UsageError` naming each declaring test, class or module once; pytest exits 4 and runs nothing |
+| unittest | `@rr.verifies("A", "B")` (`TypeError`), `"A, B"` or stacked decorators naming different ids (`ValueError`); sibling base classes naming different ids (`MultipleRequirementsError`) | import, or before the first test runs (`rr.unittest_main()` exits 4) |
+| `JUnitWriter` | a list, tuple or other iterable naming several ids, positionally or as `requirements=` | the `add` / `case` call: `MultipleRequirementsError` |
+| googletest | `RR_VERIFIES("A", "B")` (does not compile), `RR_VERIFIES("A B")` or `"A,B"`, or a second call in one test naming a different id | the test (`ADD_FAILURE`); only the first id is recorded |
+| Rust | `rr::verifies!("A", "B")` (does not compile), `rr::verifies!("A B")` or `"A,B"`, or a second call in one test naming a different id | the test (a panic); only the first id is written |
+| node:test | `verifies(t, ...)` naming a list or a second id (throws); raw diagnostics naming several ids | the test; the target exits 1 |
+
+{py:class}`~rules_requirements.hooks.ids.MultipleRequirementsError` is a
+`ValueError`. `MultipleRequirementsWarning` still exists, so a warning filter
+naming it keeps working, but no hook issues it.
 
 Ids at several scopes — a module-level `pytestmark` plus a function's own
 marker, a `pytest.param` mark plus the function's marker, a class decorator
 plus a method decorator, or a subclass's `@rr.verifies` plus its base class's —
-are not a multi-id declaration and do not warn: the nearest one wins, and only
-its id is recorded.
+are not a multi-id declaration: the nearest one wins, and only its id is
+recorded.
 
-A case whose evidence names several ids is quarantined: it counts for no
-requirement, and every requirement it names reads INVALID. 0.4 rejects
-multi-id declarations outright. Split such a test into one test per requirement, or
-keep the one id it really verifies. The thermostat example did both for its
-Rust test `requires_a_unit`, which called `rr::verifies!("REQ-3", "REQ-4")`:
-its assertions check the syntax, so it keeps REQ-3, and REQ-4 gained a test
-of its own that checks the range after converting °F,
-`checks_the_range_after_converting`. To find every remaining use, turn the
-warning into an error: `pytest -W error::DeprecationWarning`, or
-`python -W error::DeprecationWarning` for a script. Under pytest a marker
-declaration then errors the first test it applies to, at setup, and the rest of
-the session runs; but `@rr.verifies` warns when it decorates, at import, and a
-`JUnitWriter` call made at import time warns there too, so an escalated
-warning from either is a collection error that interrupts the whole session.
+Evidence that names several ids anyway (an older hook, a hand-written JUnit
+file, another tool) is still quarantined: it counts for no requirement, and
+every requirement it names reads INVALID. Split such a test into one test per
+requirement, or keep the one id it really verifies. The thermostat example
+did both for its Rust test `requires_a_unit`, which called
+`rr::verifies!("REQ-3", "REQ-4")`: its assertions check the syntax, so it
+keeps REQ-3, and REQ-4 gained a test of its own that checks the range after
+converting °F, `checks_the_range_after_converting`. `rr migrate apply --stage
+tags` still reads a tree written for 0.3, to rewrite its pytest and unittest
+tags ({doc}`migrating-to-per-case`).
 
 The hooks name the problem with a stable code:
 
@@ -775,5 +776,5 @@ The hooks name the problem with a stable code:
 | ---- | ------- |
 | RR-E101 | One case names more than one id. |
 | RR-E102 | A raw `requirement` property bypassed the single-id API (pytest `record_property`). |
-| RR-E103 | `RR_VERIFIES` was called outside a running test (0.4). |
+| RR-E103 | `RR_VERIFIES` was called outside a running test. |
 | RR-E104 | Malformed id: a comma, whitespace, or empty. |

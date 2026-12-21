@@ -109,7 +109,7 @@ def test_report_sets_lock_and_no_lock(capsys, project):
     lock = write(
         project,
         "other.rrlock",
-        "schema: rules_requirements/verification-lock/v1\ncases:\n  //p:t:\n    suite::a1: REQ-1\n    suite::gone: REQ-1\n",
+        "schema: rules_requirements/verification-lock/v1\ncases:\n  //p:t:\n    suite::a1: REQ-1\n    suite::a3: REQ-1\n",
     )
     out = project / "r.json"
     rc, _, _ = run(capsys, "report", "--model", "req", *evidence(project), "--sets-lock", lock, "--json", out)
@@ -140,14 +140,14 @@ def test_attribution_lists_owners_suggests_selectors_and_checks(capsys, project)
     assert rows == [
         ["//p:t#suite::a1", "REQ-1", "model", "-", "passed", "-"],
         ["//p:t#suite::b", "REQ-2", "model", "-", "passed", "-"],
-        ["//p:t#suite::c", "REQ-2", "tag", "REQ-2", "passed", "-"],
+        ["//p:t#suite::c", "-", "-", "REQ-2", "passed", "-"],  # model mode: a tag owns nothing
         ["//p:t#suite::d", "-", "-", "-", "failed", "-"],
     ]
     assert '# REQ-2: add to verified_by\n- {target: "//p:t", cases: ["suite::c"]}' in out
-    assert "4 case(s): 3 owned, 0 quarantined, 1 unowned (attribution: hybrid)" in err
+    assert "4 case(s): 2 owned, 0 quarantined, 2 unowned (attribution: model)" in err
     rc, out, _ = run(capsys, "attribution", "--model", "req", *evidence(project), "--unowned", "--format", "json")
     doc = json.loads(out)
-    assert [r["case"] for r in doc["cases"]] == ["//p:t#suite::d"] and doc["mode"] == "hybrid"
+    assert [r["case"] for r in doc["cases"]] == ["//p:t#suite::c", "//p:t#suite::d"] and doc["mode"] == "model"
     rc, _, err = run(capsys, "attribution", "--model", "req", *evidence(project), "--check")
     assert rc == 0 and "OK" in err
     # A conflict: two claims select suite::b.

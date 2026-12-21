@@ -36,8 +36,10 @@ def _links(ids: list[str]) -> str:
     return ", ".join(f'<a href="#{_e(i)}">{_e(i)}</a>' for i in ids) or '<span class="muted">—</span>'
 
 
-def _evidence(item: dict[str, Any]) -> str:
-    ev = item.get("evidence", [])
+def _evidence(matrix: Matrix, item: dict[str, Any]) -> str:
+    """The cases ``item`` owns, one line each (from its verdict, not the JSON)."""
+    verdict = matrix.verdicts.get(item["id"])
+    ev: list[dict[str, Any]] = [e.to_dict() for e in verdict.evidence] if verdict is not None else []
     if not ev:
         return '<span class="muted">no evidence</span>'
     lis = []
@@ -199,7 +201,7 @@ def render(d: dict[str, Any], matrix: Matrix, lane: Lane | None = None) -> str:
             f'<tr id="{_e(r["id"])}"><td class="id">{_e(r["id"])}</td><td>{_e(r["title"])}'
             f'<div class="desc">{_e(r.get("description", ""))}</div>'
             f'<div class="trace">{" · ".join(trace)}</div>{_source_refs(r)}{_notes(r)}</td>'
-            f'<td>{_members(r, line_of(r))}{_evidence(r)}<div class="demand">{demand}</div></td>'
+            f'<td>{_members(r, line_of(r))}{_evidence(matrix, r)}<div class="demand">{demand}</div></td>'
             f"<td>{badge}{_basis(r)}</td></tr>"
         )
 

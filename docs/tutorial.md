@@ -147,7 +147,8 @@ which is what TM-1 demands of REQ-5:
 
 Rust tests call `rr::verifies!`. Until 0.3, `requires_a_unit` called
 `rr::verifies!("REQ-3", "REQ-4")`; a test case verifies at most one
-requirement, so that case was quarantined and both requirements read INVALID.
+requirement, so that case was quarantined and both requirements read INVALID
+(since 0.4 it no longer compiles).
 Its assertions are about syntax, so it now verifies REQ-3, and the range check
 after converting °F, which is REQ-4's, is a test of its own:
 

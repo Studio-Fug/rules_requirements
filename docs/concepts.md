@@ -99,9 +99,10 @@ Claims (the model)
 Tags (the evidence)
 : A `requirement` property on a JUnit `<testcase>` (written by the
   {doc}`hooks <guides/hooks>`), a record's `requirement`, an `[rr:ID]` name
-  tag. With `config.attribution: hybrid` (the default) a single tag owns a case
-  that no claim covers; with `model` a tag never owns anything and only
-  cross-checks the claims (`tag-mismatch`, `unclaimed-tag`).
+  tag. With `config.attribution: model` (the default since 0.4) a tag never
+  owns anything and only cross-checks the claims (`tag-mismatch`,
+  `unclaimed-tag`); with the transitional `hybrid` a single tag owns a case
+  that no claim covers.
 
 Ambiguity fails closed: a case is **quarantined** when its evidence names more
 than one id (`multi-tag`), when claims of more than one entity select it
@@ -287,7 +288,7 @@ writes as a machine-readable work queue:
 | `pyramid` | a cost-pyramid violation | autonomous |
 | `no-implementation` | a requirement (without refinements) that no source annotation implements — only when sources were scanned | autonomous |
 | `misdirected-evidence` | evidence tagged with a risk or test-method id (they are not verified by tests — tag the requirement) | autonomous |
-| `unattributed-failure` | a failing case no entity owns, or a target-scope failure that affects no member (`untraced-failure` is still emitted alongside in 0.3) | autonomous |
+| `unattributed-failure` | a failing case no entity owns, or a target-scope failure that affects no member (0.2's `untraced-failure`, emitted alongside in 0.3, is gone since 0.4) | autonomous |
 | `tag-mismatch`, `unclaimed-tag` | a tag that disagrees with the claim owning its case, or (`attribution: model`) a tag on a case no claim selects | autonomous |
 | `duplicate-case`, `coarse-claim` | one case key reported twice in a run; a whole-target claim on a target with per-case results | autonomous |
 | `unlocked-member`, `lock-owner-changed`, `lock-stale`, `lock-invalid` | the lock disagrees with the attribution ({ref}`verification-lock`) | autonomous |

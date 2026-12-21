@@ -67,9 +67,10 @@ case, the first rule that applies decides:
 3. Exactly one entity's claims select it: that entity owns it. A tag naming
    another id is a `tag-mismatch` warning; the model wins.
 4. No claim selects it and it declares one id:
-   - with `config.attribution: hybrid` (the 0.3 default), that tag owns it, if
-     the id names a requirement, user need or mitigation;
-   - with `config.attribution: model` it stays unowned (`unclaimed-tag`).
+   - with `config.attribution: model` (the default since 0.4) it stays
+     unowned (`unclaimed-tag`);
+   - with `config.attribution: hybrid` (the 0.3 default, transitional), that
+     tag owns it, if the id names a requirement, user need or mitigation.
 5. A tag naming a risk or a test method is `misdirected-evidence`, and one
    naming an undefined id is `unknown-id`. Neither owns anything.
 
@@ -86,7 +87,8 @@ stay a `same-path-multiple-owners` warning.
 
 In **model mode** the model alone decides. Tags are cross-checks that can
 only raise a warning, and a test needs no tag at all. In **hybrid mode**, the
-0.3 transition, a single tag may still own a case that no claim covers.
+0.3 transition (explicit since 0.4, with a `hybrid-mode` warning), a single
+tag may still own a case that no claim covers.
 Neither mode can produce a second owner. The
 [thermostat example](https://github.com/Studio-Fug/rules_requirements/tree/main/examples/thermostat)
 runs in model mode with a lock; that is the end state 0.3 asks projects to
@@ -217,8 +219,8 @@ together they catch a mistake as early as possible and check the published
 result independently.
 
 **L0: authoring.** Every hook writes at most one `requirement` per test case.
-The older multi-id forms still record every id in 0.3 but warn (RR-E101), and
-0.4 rejects them at compile, import or collection time. pytest records only the
+Since 0.4 the older multi-id forms are rejected at compile, import or
+collection time, or fail the test (RR-E101). pytest records only the
 nearest scope's id, and its RR-E102 guard fails a test that writes a raw
 `requirement` property past the single-id API ({doc}`guides/hooks`).
 
@@ -242,9 +244,9 @@ requirements/requirements.yaml:55: error: [shared-case] REQ-4 and REQ-3 both cla
 Every `requirement` value, from properties, attributes, records, Rust trace
 lines, node diagnostics and name tags, is split on commas and whitespace into
 `TestCase.declared`. A case declaring two distinct ids keeps both, so
-attribution can quarantine it. `TestCase.requirements` is only a deprecated
-alias of `declared`, so a third-party ingestor that fills it produces tags,
-never owners.
+attribution can quarantine it. A third-party ingestor fills `declared`, so
+it produces tags, never owners (0.3's `TestCase.requirements` alias was
+removed in 0.4; assigning it raises `AttributeError`).
 
 **L3: attribution.** One function builds the owner map and fails closed on
 any ambiguity (above). Retries, repeated runs, shards and several evidence
@@ -257,8 +259,8 @@ every entity a quarantine names holds a `quarantined` member.
 **L4: verdicts.** Verdicts, rollups, report rows, the editor's panels and the
 agents' context all read an entity's cases from the attribution
 (`Attribution.members_of`) and from nothing else. No code reads tags to
-decide a verdict; `Evidence.for_id`, the old tag lookup, is deprecated and
-unused. `build_matrix` always runs `attribute()`, and nothing stores an owner
+decide a verdict; `Evidence.for_id`, the old tag lookup, was removed in 0.4.
+`build_matrix` always runs `attribute()`, and nothing stores an owner
 anywhere that could be read instead. The verification-set lock maps each case
 to one id and only adds *expected* members: it can make a set INCOMPLETE,
 never give a case an owner.

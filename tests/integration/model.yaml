@@ -1,5 +1,7 @@
 # Integration model: one requirement per language hook, so the golden report
 # proves each hook's traces survive the trip through JUnit into the report.
+# The claims (`verified_by`) own the cases (attribution: model, the default);
+# each case's own tag cross-checks its claim.
 project:
   name: rules_requirements hook integration
 user_needs:
@@ -9,24 +11,42 @@ requirements:
   - id: REQ-1
     title: pytest markers are traced
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:pytest_hook_test
+        cases: [tests.integration.test_pytest_hook::test_marker_is_traced]
   - id: REQ-2
     title: unittest decorators are traced
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:unittest_hook_test
+        cases: [unittest_hook_test.UnittestHook::test_decorator_is_traced]
   - id: REQ-3
     title: googletest RR_VERIFIES is traced
     satisfies: [UN-1]
     method: sil
+    verified_by:
+      - target: //tests/integration:gtest_hook_test
+        cases: [GtestHook::VerifiesIsTraced, GtestHook::SecondIdFailsTheTest]
   - id: REQ-4
     title: Rust rr::verifies! is traced
     satisfies: [UN-1]
     method: sil
+    verified_by:
+      - target: //tests/integration:rust_hook_test
+        cases: [rust_hook_test::verifies_is_traced, rust_hook_test::second_id_panics]
   - id: REQ-5
     title: A failing test marks its requirement FAILED
     satisfies: [UN-1]
+    verified_by:
+      - target: //tests/integration:unittest_hook_test
+        cases: [unittest_hook_test.UnittestHook::test_failure_is_recorded]
   - id: REQ-6
     title: Hardware-only requirement stays under-verified without a bench
     satisfies: [UN-1]
     method: TM-1
+    verified_by:
+      - target: //tests/integration:pytest_hook_test
+        cases: [tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation]
 risks:
   - id: RISK-1
     title: A hook silently drops traces, so the report over-claims coverage

@@ -19,19 +19,16 @@
 // names). It is a declared tag: which requirement the case verifies is decided
 // by attribution.
 //
-// A test case verifies at most one requirement. Several ids on one test (in
-// one call, over several calls, or in one string separated by commas or
-// whitespace) are deprecated: they warn on stderr
-// [RR-E101] and are all recorded, as a comma list (RecordProperty keeps one
-// value per key), so attribution quarantines the case and it counts for none
-// of them. RR_VERIFIES in SetUpTestSuite, an Environment or main is still
-// recorded on the suite, but no test case inherits a suite-level requirement.
+// A test case verifies at most one requirement, so RR_VERIFIES takes exactly
+// one id: RR_VERIFIES("A", "B") does not compile. At run time the test fails
+// (ADD_FAILURE) instead of recording anything when the id is malformed
+// (empty, or several separated by commas or whitespace: RR-E104 / RR-E101),
+// when the test already verifies a different id (RR-E101), or when no test is
+// running (SetUpTestSuite, an Environment, main: RR-E103).
 
 #ifndef RULES_REQUIREMENTS_RR_GTEST_H_
 #define RULES_REQUIREMENTS_RR_GTEST_H_
 
-#include <cstdio>
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -40,71 +37,62 @@
 namespace rules_requirements {
 
 namespace internal {
-// Ids accumulate per recording scope: the running test, else the running
-// suite (SetUpTestSuite/TearDownTestSuite), else the whole program (main, an
-// Environment). Entering a new scope forgets the previous scope's ids.
-inline std::string& CurrentIds() {
-  static std::string ids;
+// The id the running test declared ("" if none yet). Forgotten when another
+// test starts.
+inline std::string& CurrentId() {
+  static std::string id;
   static const void* owner = nullptr;
-  const ::testing::UnitTest* unit = ::testing::UnitTest::GetInstance();
-  const void* now = unit->current_test_info();
-  if (now == nullptr) now = unit->current_test_suite();
-  if (now == nullptr) now = unit;
+  const void* now = ::testing::UnitTest::GetInstance()->current_test_info();
   if (now != owner) {
     owner = now;
-    ids.clear();
+    id.clear();
   }
-  return ids;
+  return id;
 }
-}  // namespace internal
 
-namespace internal {
-// The distinct ids of a list separated by commas or whitespace (as every
-// rules_requirements hook splits one: "REQ-1 REQ-2" names two ids), in
-// first-seen order.
-inline std::vector<std::string> Distinct(const std::string& list) {
+// The ids of a list separated by commas or whitespace, in order.
+inline std::vector<std::string> Split(const std::string& list) {
   static const char kSeparators[] = ", \t\n\r\f\v";
   std::vector<std::string> out;
   std::string::size_type start = 0;
-  while (!list.empty() && start <= list.size()) {
+  while (start <= list.size()) {
     std::string::size_type end = list.find_first_of(kSeparators, start);
     if (end == std::string::npos) end = list.size();
-    const std::string id = list.substr(start, end - start);
-    bool seen = id.empty();
-    for (const std::string& o : out) seen = seen || o == id;
-    if (!seen) out.push_back(id);
+    if (end > start) out.push_back(list.substr(start, end - start));
     start = end + 1;
   }
   return out;
 }
 }  // namespace internal
 
-// Declares `ids` (ONE id; several are deprecated) for the currently running test.
-inline void Verifies(std::initializer_list<const char*> ids) {
-  std::string& all = internal::CurrentIds();
-  const std::vector<std::string>::size_type before = internal::Distinct(all).size();
-  for (const char* id : ids) {
-    if (id == nullptr || *id == '\0') continue;
-    if (!all.empty()) all += ",";
-    all += id;
+// Declares `id`, the ONE requirement the currently running test verifies.
+inline void Verifies(const char* id) {
+  const std::string given = id != nullptr ? id : "";
+  if (::testing::UnitTest::GetInstance()->current_test_info() == nullptr) {
+    ADD_FAILURE() << "RR_VERIFIES(" << given << ") outside a running test; a suite, an Environment or main "
+                  << "verifies nothing [RR-E103]";
+    return;
   }
-  const std::vector<std::string> named = internal::Distinct(all);
-  if (before < 2 && named.size() >= 2) {
-    const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    const std::string test =
-        info != nullptr ? std::string(info->test_suite_name()) + "." + info->name() : std::string("(no test)");
+  const std::vector<std::string> ids = internal::Split(given);
+  if (ids.empty()) {
+    ADD_FAILURE() << "RR_VERIFIES(\"" << given << "\"): not a requirement id [RR-E104]";
+    return;
+  }
+  if (ids.size() > 1) {
     std::string names;
-    for (const std::string& id : named) names += (names.empty() ? "" : ", ") + id;
-    std::fprintf(stderr,
-                 "rr_gtest: warning: %s names %s; a test case verifies at most one requirement [RR-E101]. "
-                 "Multi-id declarations are deprecated: every id is still recorded, so the case is quarantined "
-                 "and counts for none of them (each reads INVALID), and 0.4 rejects it. Split the test, or keep "
-                 "one id.\n",
-                 test.c_str(), names.c_str());
+    for (const std::string& one : ids) names += (names.empty() ? "" : ", ") + one;
+    ADD_FAILURE() << "RR_VERIFIES(\"" << given << "\"): names " << names
+                  << "; a test case verifies at most one requirement [RR-E101]";
+    return;
   }
-  std::string distinct;
-  for (const std::string& id : named) distinct += (distinct.empty() ? "" : ",") + id;
-  ::testing::Test::RecordProperty("requirement", distinct);
+  std::string& current = internal::CurrentId();
+  if (current == ids[0]) return;  // the same id again
+  if (!current.empty()) {
+    ADD_FAILURE() << "RR_VERIFIES(" << ids[0] << "): this test already verifies " << current << " [RR-E101]";
+    return;
+  }
+  current = ids[0];
+  ::testing::Test::RecordProperty("requirement", current);
 }
 
 // Records the verification level (rigor) the current test provides.
@@ -119,7 +107,7 @@ inline void Artifact(const std::string& key, const std::string& value) {
 
 }  // namespace rules_requirements
 
-#define RR_VERIFIES(...) ::rules_requirements::Verifies({__VA_ARGS__})
+#define RR_VERIFIES(id) ::rules_requirements::Verifies(id)
 #define RR_LEVEL(level) ::rules_requirements::Level(level)
 #define RR_ARTIFACT(key, value) ::rules_requirements::Artifact(key, value)
 

@@ -8,34 +8,34 @@
     "user_needs": 1,
     "user_needs_validated": 0,
     "requirements": 6,
-    "requirements_verified": 1,
+    "requirements_verified": 4,
     "requirements_under_verified": 1,
     "requirements_partial": 0,
     "requirements_failed": 1,
     "requirements_unverified": 0,
     "requirements_incomplete": 0,
-    "requirements_invalid": 3,
+    "requirements_invalid": 0,
     "risks": 1,
-    "risks_mitigated": 0,
+    "risks_mitigated": 1,
     "mitigations": 1,
-    "mitigations_verified": 0,
-    "test_cases": 13,
-    "test_cases_owned": 6,
-    "test_cases_unowned": 5,
-    "test_cases_quarantined": 2,
-    "gaps": 11
+    "mitigations_verified": 1,
+    "test_cases": 12,
+    "test_cases_owned": 8,
+    "test_cases_unowned": 4,
+    "test_cases_quarantined": 0,
+    "gaps": 2
   },
   "attribution": {
-    "mode": "hybrid",
+    "mode": "model",
     "main_repo": "",
     "variants": [],
     "lock": null,
     "lane": null,
     "targets": {
       "//tests/integration:gtest_hook_test": {
-        "cases": 5,
-        "owned": 1,
-        "quarantined": 1,
+        "cases": 3,
+        "owned": 2,
+        "quarantined": 0,
         "owners": [
           "REQ-3"
         ],
@@ -54,9 +54,9 @@
         "ran": true
       },
       "//tests/integration:rust_hook_test": {
-        "cases": 4,
-        "owned": 1,
-        "quarantined": 1,
+        "cases": 5,
+        "owned": 2,
+        "quarantined": 0,
         "owners": [
           "REQ-4"
         ],
@@ -75,77 +75,28 @@
         "ran": true
       }
     },
-    "quarantined": [
-      {
-        "case": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls",
-        "code": "multi-tag",
-        "entities": [
-          "REQ-1",
-          "REQ-3"
-        ],
-        "declared": [
-          "REQ-3",
-          "REQ-1"
-        ],
-        "claims": [],
-        "detail": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls declares REQ-3, REQ-1; a test case verifies at most one requirement, so it verifies none of them until its evidence names one"
-      },
-      {
-        "case": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids",
-        "code": "multi-tag",
-        "entities": [
-          "REQ-1",
-          "REQ-4"
-        ],
-        "declared": [
-          "REQ-4",
-          "REQ-1"
-        ],
-        "claims": [],
-        "detail": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids declares REQ-4, REQ-1; a test case verifies at most one requirement, so it verifies none of them until its evidence names one"
-      }
-    ],
-    "issues": [
-      {
-        "code": "suite-level-requirement",
-        "severity": "warning",
-        "message": "suite SuiteLevel (or a parent case in it) names REQ-3 above its test cases; suite-level requirements are not inherited by the cases (each test case declares its own one id)",
-        "declared": [
-          "REQ-3"
-        ],
-        "target": "//tests/integration:gtest_hook_test"
-      },
-      {
-        "code": "suite-level-requirement",
-        "severity": "warning",
-        "message": "suite NextSuite (or a parent case in it) names REQ-1 above its test cases; suite-level requirements are not inherited by the cases (each test case declares its own one id)",
-        "declared": [
-          "REQ-1"
-        ],
-        "target": "//tests/integration:gtest_hook_test"
-      }
-    ],
+    "quarantined": [],
+    "issues": [],
     "granularity": {
-      "owned_by_literal": 0,
+      "owned_by_literal": 8,
       "owned_by_pattern": 0,
       "owned_by_whole": 0,
-      "owned_by_tag": 6,
+      "owned_by_tag": 0,
       "coarse_claims": 0
     }
   },
   "cases": [
     {
-      "case": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls",
+      "case": "//tests/integration:gtest_hook_test#GtestHook::SecondIdFailsTheTest",
       "target": "//tests/integration:gtest_hook_test",
-      "path": "GtestHook::IdsAccumulateAcrossCalls",
-      "owner": null,
-      "via": null,
+      "path": "GtestHook::SecondIdFailsTheTest",
+      "owner": "REQ-3",
+      "via": "model",
       "status": "passed",
+      "level": "simulation",
       "declared": [
-        "REQ-3",
-        "REQ-1"
+        "REQ-3"
       ],
-      "quarantine": "multi-tag",
       "file": "tests/integration/gtest_hook_test.cc"
     },
     {
@@ -163,7 +114,7 @@
       "target": "//tests/integration:gtest_hook_test",
       "path": "GtestHook::VerifiesIsTraced",
       "owner": "REQ-3",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "sil",
       "declared": [
@@ -172,31 +123,11 @@
       "file": "tests/integration/gtest_hook_test.cc"
     },
     {
-      "case": "//tests/integration:gtest_hook_test#NextSuite::OnlyItsOwnSuiteIds",
-      "target": "//tests/integration:gtest_hook_test",
-      "path": "NextSuite::OnlyItsOwnSuiteIds",
-      "owner": null,
-      "via": null,
-      "status": "passed",
-      "declared": [],
-      "file": "tests/integration/gtest_hook_test.cc"
-    },
-    {
-      "case": "//tests/integration:gtest_hook_test#SuiteLevel::DoesNotInheritSuiteIds",
-      "target": "//tests/integration:gtest_hook_test",
-      "path": "SuiteLevel::DoesNotInheritSuiteIds",
-      "owner": null,
-      "via": null,
-      "status": "passed",
-      "declared": [],
-      "file": "tests/integration/gtest_hook_test.cc"
-    },
-    {
       "case": "//tests/integration:pytest_hook_test#tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation",
       "target": "//tests/integration:pytest_hook_test",
       "path": "tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation",
       "owner": "REQ-6",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "simulation",
       "declared": [
@@ -209,13 +140,22 @@
       "target": "//tests/integration:pytest_hook_test",
       "path": "tests.integration.test_pytest_hook::test_marker_is_traced",
       "owner": "REQ-1",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "simulation",
       "declared": [
         "REQ-1"
       ],
       "file": "tests/integration/test_pytest_hook.py"
+    },
+    {
+      "case": "//tests/integration:rust_hook_test#rust_hook_test::id_list_panics",
+      "target": "//tests/integration:rust_hook_test",
+      "path": "rust_hook_test::id_list_panics",
+      "owner": null,
+      "via": null,
+      "status": "passed",
+      "declared": []
     },
     {
       "case": "//tests/integration:rust_hook_test#rust_hook_test::ignored_test",
@@ -227,17 +167,16 @@
       "declared": []
     },
     {
-      "case": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids",
+      "case": "//tests/integration:rust_hook_test#rust_hook_test::second_id_panics",
       "target": "//tests/integration:rust_hook_test",
-      "path": "rust_hook_test::multiple_ids",
-      "owner": null,
-      "via": null,
+      "path": "rust_hook_test::second_id_panics",
+      "owner": "REQ-4",
+      "via": "model",
       "status": "passed",
+      "level": "simulation",
       "declared": [
-        "REQ-4",
-        "REQ-1"
-      ],
-      "quarantine": "multi-tag"
+        "REQ-4"
+      ]
     },
     {
       "case": "//tests/integration:rust_hook_test#rust_hook_test::trace_line_is_json",
@@ -253,7 +192,7 @@
       "target": "//tests/integration:rust_hook_test",
       "path": "rust_hook_test::verifies_is_traced",
       "owner": "REQ-4",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "sil",
       "declared": [
@@ -265,7 +204,7 @@
       "target": "//tests/integration:unittest_hook_test",
       "path": "unittest_hook_test.UnittestHook::test_decorator_is_traced",
       "owner": "REQ-2",
-      "via": "tag",
+      "via": "model",
       "status": "passed",
       "level": "simulation",
       "declared": [
@@ -278,13 +217,14 @@
       "target": "//tests/integration:unittest_hook_test",
       "path": "unittest_hook_test.UnittestHook::test_failure_is_recorded",
       "owner": "REQ-5",
-      "via": "tag",
+      "via": "model",
       "status": "failed",
       "level": "simulation",
       "declared": [
         "REQ-5"
       ],
-      "file": "tests/integration/unittest_hook_test.py"
+      "file": "tests/integration/unittest_hook_test.py",
+      "message": "+ expected"
     }
   ],
   "levels": [
@@ -354,11 +294,11 @@
     {
       "id": "REQ-1",
       "title": "pytest markers are traced",
-      "status": "INVALID",
+      "status": "VERIFIED",
       "basis": "own",
       "set": {
-        "complete": false,
-        "members": 3,
+        "complete": true,
+        "members": 1,
         "passed": 1,
         "failed": 0,
         "error": 0,
@@ -366,49 +306,21 @@
         "missing": 0,
         "not_run": 0,
         "moved": 0,
-        "quarantined": 2
+        "quarantined": 0
       },
       "members": [
         {
-          "case": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls",
-          "target": "//tests/integration:gtest_hook_test",
-          "selector": "tag",
-          "via": "tag",
-          "state": "quarantined",
-          "owned": false,
-          "level": "simulation",
-          "reason": "multi-tag"
-        },
-        {
           "case": "//tests/integration:pytest_hook_test#tests.integration.test_pytest_hook::test_marker_is_traced",
           "target": "//tests/integration:pytest_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "tests.integration.test_pytest_hook::test_marker_is_traced",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        },
-        {
-          "case": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids",
-          "target": "//tests/integration:rust_hook_test",
-          "selector": "tag",
-          "via": "tag",
-          "state": "quarantined",
-          "owned": false,
-          "level": "simulation",
-          "reason": "multi-tag"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "tests.integration.test_pytest_hook::test_marker_is_traced",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//tests/integration:pytest_hook_test"
         }
       ],
       "demanded_level": "simulation",
-      "provided_level": null,
+      "provided_level": "simulation",
       "satisfies": [
         "UN-1"
       ],
@@ -438,19 +350,11 @@
         {
           "case": "//tests/integration:unittest_hook_test#unittest_hook_test.UnittestHook::test_decorator_is_traced",
           "target": "//tests/integration:unittest_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "unittest_hook_test.UnittestHook::test_decorator_is_traced",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "unittest_hook_test.UnittestHook::test_decorator_is_traced",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//tests/integration:unittest_hook_test"
         }
       ],
       "demanded_level": "simulation",
@@ -466,51 +370,42 @@
     {
       "id": "REQ-3",
       "title": "googletest RR_VERIFIES is traced",
-      "status": "INVALID",
+      "status": "VERIFIED",
       "basis": "own",
       "set": {
-        "complete": false,
+        "complete": true,
         "members": 2,
-        "passed": 1,
+        "passed": 2,
         "failed": 0,
         "error": 0,
         "skipped": 0,
         "missing": 0,
         "not_run": 0,
         "moved": 0,
-        "quarantined": 1
+        "quarantined": 0
       },
       "members": [
         {
-          "case": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls",
+          "case": "//tests/integration:gtest_hook_test#GtestHook::SecondIdFailsTheTest",
           "target": "//tests/integration:gtest_hook_test",
-          "selector": "tag",
-          "via": "tag",
-          "state": "quarantined",
-          "owned": false,
-          "level": "simulation",
-          "reason": "multi-tag"
+          "selector": "GtestHook::SecondIdFailsTheTest",
+          "via": "model",
+          "state": "passed",
+          "owned": true,
+          "level": "simulation"
         },
         {
           "case": "//tests/integration:gtest_hook_test#GtestHook::VerifiesIsTraced",
           "target": "//tests/integration:gtest_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "GtestHook::VerifiesIsTraced",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "sil"
         }
       ],
-      "evidence": [
-        {
-          "name": "GtestHook::VerifiesIsTraced",
-          "status": "passed",
-          "level": "sil",
-          "target": "//tests/integration:gtest_hook_test"
-        }
-      ],
       "demanded_level": "sil",
-      "provided_level": null,
+      "provided_level": "sil",
       "satisfies": [
         "UN-1"
       ],
@@ -523,51 +418,42 @@
     {
       "id": "REQ-4",
       "title": "Rust rr::verifies! is traced",
-      "status": "INVALID",
+      "status": "VERIFIED",
       "basis": "own",
       "set": {
-        "complete": false,
+        "complete": true,
         "members": 2,
-        "passed": 1,
+        "passed": 2,
         "failed": 0,
         "error": 0,
         "skipped": 0,
         "missing": 0,
         "not_run": 0,
         "moved": 0,
-        "quarantined": 1
+        "quarantined": 0
       },
       "members": [
         {
-          "case": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids",
+          "case": "//tests/integration:rust_hook_test#rust_hook_test::second_id_panics",
           "target": "//tests/integration:rust_hook_test",
-          "selector": "tag",
-          "via": "tag",
-          "state": "quarantined",
-          "owned": false,
-          "level": "simulation",
-          "reason": "multi-tag"
+          "selector": "rust_hook_test::second_id_panics",
+          "via": "model",
+          "state": "passed",
+          "owned": true,
+          "level": "simulation"
         },
         {
           "case": "//tests/integration:rust_hook_test#rust_hook_test::verifies_is_traced",
           "target": "//tests/integration:rust_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "rust_hook_test::verifies_is_traced",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "sil"
         }
       ],
-      "evidence": [
-        {
-          "name": "rust_hook_test::verifies_is_traced",
-          "status": "passed",
-          "level": "sil",
-          "target": "//tests/integration:rust_hook_test"
-        }
-      ],
       "demanded_level": "sil",
-      "provided_level": null,
+      "provided_level": "sil",
       "satisfies": [
         "UN-1"
       ],
@@ -598,20 +484,11 @@
         {
           "case": "//tests/integration:unittest_hook_test#unittest_hook_test.UnittestHook::test_failure_is_recorded",
           "target": "//tests/integration:unittest_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "unittest_hook_test.UnittestHook::test_failure_is_recorded",
+          "via": "model",
           "state": "failed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "unittest_hook_test.UnittestHook::test_failure_is_recorded",
-          "status": "failed",
-          "level": "simulation",
-          "target": "//tests/integration:unittest_hook_test",
-          "message": "+ expected"
         }
       ],
       "demanded_level": "simulation",
@@ -643,19 +520,11 @@
         {
           "case": "//tests/integration:pytest_hook_test#tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation",
           "target": "//tests/integration:pytest_hook_test",
-          "selector": "tag",
-          "via": "tag",
+          "selector": "tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation",
+          "via": "model",
           "state": "passed",
           "owned": true,
           "level": "simulation"
-        }
-      ],
-      "evidence": [
-        {
-          "name": "tests.integration.test_pytest_hook::test_hardware_requirement_in_simulation",
-          "status": "passed",
-          "level": "simulation",
-          "target": "//tests/integration:pytest_hook_test"
         }
       ],
       "demanded_level": "hil",
@@ -672,7 +541,7 @@
     {
       "id": "MIT-1",
       "title": "Golden report over all hooks",
-      "status": "FAILED",
+      "status": "VERIFIED",
       "basis": "derived",
       "derived_from": [
         "REQ-1",
@@ -709,7 +578,7 @@
     {
       "id": "RISK-1",
       "title": "A hook silently drops traces, so the report over-claims coverage",
-      "status": "FAILED",
+      "status": "MITIGATED",
       "basis": "derived",
       "derived_from": [
         "MIT-1"
@@ -740,45 +609,10 @@
     }
   ],
   "modules": {},
-  "high_open_risks": [
-    "RISK-1"
-  ],
+  "high_open_risks": [],
   "pyramid_violations": [],
   "unknown_evidence": {},
   "gaps": [
-    {
-      "kind": "multi-tag",
-      "entity": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls",
-      "message": "//tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls declares REQ-3, REQ-1; a test case verifies at most one requirement, so it verifies none of them until its evidence names one",
-      "route": "autonomous"
-    },
-    {
-      "kind": "multi-tag",
-      "entity": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids",
-      "message": "//tests/integration:rust_hook_test#rust_hook_test::multiple_ids declares REQ-4, REQ-1; a test case verifies at most one requirement, so it verifies none of them until its evidence names one",
-      "route": "autonomous"
-    },
-    {
-      "kind": "invalid",
-      "entity": "REQ-1",
-      "message": "quarantined case(s) name it: //tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls (multi-tag), //tests/integration:rust_hook_test#rust_hook_test::multiple_ids (multi-tag); it verifies nothing through them until each has one owner",
-      "route": "autonomous",
-      "demanded_level": "simulation"
-    },
-    {
-      "kind": "invalid",
-      "entity": "REQ-3",
-      "message": "quarantined case(s) name it: //tests/integration:gtest_hook_test#GtestHook::IdsAccumulateAcrossCalls (multi-tag); it verifies nothing through them until each has one owner",
-      "route": "autonomous",
-      "demanded_level": "sil"
-    },
-    {
-      "kind": "invalid",
-      "entity": "REQ-4",
-      "message": "quarantined case(s) name it: //tests/integration:rust_hook_test#rust_hook_test::multiple_ids (multi-tag); it verifies nothing through them until each has one owner",
-      "route": "autonomous",
-      "demanded_level": "sil"
-    },
     {
       "kind": "failed",
       "entity": "REQ-5",
@@ -793,30 +627,6 @@
       "route": "human-gate",
       "demanded_level": "hil",
       "provided_level": "simulation"
-    },
-    {
-      "kind": "suite-level-requirement",
-      "entity": "//tests/integration:gtest_hook_test",
-      "message": "suite SuiteLevel (or a parent case in it) names REQ-3 above its test cases; suite-level requirements are not inherited by the cases (each test case declares its own one id)",
-      "route": "autonomous"
-    },
-    {
-      "kind": "suite-level-requirement",
-      "entity": "//tests/integration:gtest_hook_test",
-      "message": "suite NextSuite (or a parent case in it) names REQ-1 above its test cases; suite-level requirements are not inherited by the cases (each test case declares its own one id)",
-      "route": "autonomous"
-    },
-    {
-      "kind": "unpinned-sets",
-      "entity": "",
-      "message": "membership not pinned (no config.sets_lock): a deleted test would go unnoticed in the sets of REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-6; lock them with `rr sets lock --write`",
-      "route": "autonomous"
-    },
-    {
-      "kind": "high-risk-open",
-      "entity": "RISK-1",
-      "message": "high risk; mitigation is FAILED",
-      "route": "human-gate"
     }
   ]
 }

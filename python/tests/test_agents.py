@@ -478,7 +478,7 @@ def _no_raw_tags(monkeypatch):
     def boom(self, entity_id):
         raise AssertionError(f"an agent read raw tags: Evidence.for_id({entity_id!r})")
 
-    monkeypatch.setattr(ingest.Evidence, "for_id", boom)
+    monkeypatch.setattr(ingest.Evidence, "for_id", boom, raising=False)  # removed in 0.4; keep it out
 
 
 def test_agent_context_is_the_verification_set_never_the_tags(owned_ws, monkeypatch):
